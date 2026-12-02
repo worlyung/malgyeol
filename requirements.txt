@@ -2,7 +2,7 @@
 # 모두 로컬에서 동작하는 패키지입니다. (요약 기능만 사용자가 직접 넣은 API 키를 사용)
 
 # --- 프로그램 창 (WebView2) ---
-pywebview>=6.2.1 ; sys_platform == "win32"
+pywebview>=6.2.1 ; sys_platform == "win32" or sys_platform == "darwin"
 
 # --- 웹 서버 / UI ---
 fastapi>=0.141.1

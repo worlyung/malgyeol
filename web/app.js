@@ -1890,7 +1890,7 @@ async function copyOrShow(text, okMsg) {
     const dlg = $("#externalPromptDialog"), hint = dlg.querySelector("p.hint");
     const keep = [$("#externalPromptTitle").textContent, hint.textContent, $("#externalPromptCopy").textContent];
     $("#externalPromptTitle").textContent = "공유할 내용";
-    hint.textContent = "아래 내용을 Ctrl+C로 복사해 카톡·텔레그램·메일에 붙여넣으세요.";
+    hint.textContent = `아래 내용을 ${shortcut("C")}로 복사해 카톡·텔레그램·메일에 붙여넣으세요.`;
     $("#externalPromptCopy").textContent = "복사";
     dlg.addEventListener("close", () => {
       [$("#externalPromptTitle").textContent, hint.textContent, $("#externalPromptCopy").textContent] = keep;
@@ -1898,7 +1898,7 @@ async function copyOrShow(text, okMsg) {
     $("#externalPromptText").value = text;
     dlg.showModal();
     $("#externalPromptText").select();
-    toast("자동 복사가 안 됩니다. Ctrl+C로 복사해 주세요.", true);
+    toast(`자동 복사가 안 됩니다. ${shortcut("C")}로 복사해 주세요.`, true);
   }
 }
 
@@ -1911,11 +1911,11 @@ $$("[data-share]").forEach((b) => b.addEventListener("click", async () => {
   try {
     if (kind === "vault") {
       const r = await api(`/api/sessions/${encodeURIComponent(id)}/vault`, { method: "POST" });
-      return toast(`노트로 저장했습니다: ${r.name}`);
+      return toast(`저장했습니다: ${r.name}`);
     }
     if (kind === "summary" || kind === "transcript") {
       const r = await api(`/api/sessions/${encodeURIComponent(id)}/share-text?kind=${kind}`);
-      return copyOrShow(r.text, "복사했습니다. 카톡·텔레그램 대화창에 붙여넣기(Ctrl+V) 하세요.");
+      return copyOrShow(r.text, `복사했습니다. 카톡·텔레그램 대화창에 붙여넣기(${shortcut("V")}) 하세요.`);
     }
     const f = await api(`/api/sessions/${encodeURIComponent(id)}/share-files`, { method: "POST" });
     if (kind === "files") return toast(`파일 ${f.files.length}개를 만든 폴더를 열었습니다. 대화창이나 메일에 끌어다 놓으세요.`);
@@ -1959,7 +1959,7 @@ $("#externalPromptCopy").addEventListener("click", async () => {
   } catch (e) {
     field.focus();
     field.select();
-    toast("자동 복사가 안 됩니다. Ctrl+C로 복사하거나 TXT 파일을 받으세요.", true);
+    toast(`자동 복사가 안 됩니다. ${shortcut("C")}로 복사하거나 TXT 파일을 받으세요.`, true);
   }
 });
 
@@ -2005,8 +2005,24 @@ const PERF_HINT = {
   low: "CPU 최소 · 미리보기 없이 말이 끊길 때 문장으로",
 };
 
+// 맥에는 PC 소리 받기와 PC 위스퍼 설치가 없습니다
+const shortcut = (k) => (document.body.classList.contains("mac") ? `⌘${k}` : `Ctrl+${k}`);
+function applyPlatform(platform) {
+  if (platform !== "darwin" || document.body.classList.contains("mac")) return;
+  document.body.classList.add("mac");
+  document.querySelectorAll(".shortcut-list kbd").forEach((k) => { if (k.textContent === "Ctrl") k.textContent = "⌘"; });
+  const hint = $("#externalPromptDialog").querySelector("p.hint");
+  hint.textContent = hint.textContent.replace("Ctrl+C", "⌘C");
+  const src = $("#source");
+  const wasLoopback = src.value === "loopback";
+  src.querySelector('option[value="loopback"]')?.remove();
+  $("#setEngine").querySelector('option[value="whisper"]')?.remove();
+  if (wasLoopback) { src.value = "microphone"; src.dispatchEvent(new Event("change")); }
+}
+
 function fillSettings(cfg) {
   S.settings = cfg;
+  applyPlatform(cfg.platform);
   paintKeyState();
   fillAlerts(cfg.alerts || {});
   paintRegionLabel(cfg.speaker?.face_region);
@@ -2015,7 +2031,7 @@ function fillSettings(cfg) {
   const a = cfg.asr, sp = cfg.speaker, g = cfg.glossary, su = cfg.summary;
   $("#setVaultOn").checked = !!cfg.vault?.enabled;
   $("#setVaultFolder").value = cfg.vault?.folder || "";
-  $("#setEngine").value = a.engine === "auto" || a.engine === "soniox" ? "auto" : "whisper";
+  $("#setEngine").value = cfg.platform === "darwin" || a.engine === "auto" || a.engine === "soniox" ? "auto" : "whisper";
   $("#setSonioxKey").value = a.soniox_key || "";
   paintWhisper(a.whisper_installed);
   // PC 위스퍼로 받아쓸 때만 쓰는 칸: 성능(미리보기 간격)·위스퍼 세부 설정
@@ -2229,7 +2245,9 @@ $("#updateGet").addEventListener("click", async () => {
   if (S.running && !await uiConfirm("받아쓰기가 진행 중입니다. 그래도 새 버전을 받으시겠습니까?")) return;
   // 설치 파일이 있으면 그것을, 없으면 릴리스 페이지를 엽니다.
   window.open(u.download?.url || u.page, "_blank");
-  toast("내려받은 설치 파일을 실행하면 프로그램만 새로 덮어씁니다. 기록과 설정은 그대로입니다.");
+  toast(document.body.classList.contains("mac")
+    ? "내려받은 파일을 열고 말결을 응용 프로그램 폴더로 옮겨 바꿔 주세요. 기록과 설정은 그대로입니다."
+    : "내려받은 설치 파일을 실행하면 프로그램만 새로 덮어씁니다. 기록과 설정은 그대로입니다.");
 });
 
 $("#updateSkip").addEventListener("click", () => {
@@ -2334,7 +2352,8 @@ function paintWhisper(installed, job) {
     : installed ? "PC 위스퍼가 설치되어 있습니다." : "PC 위스퍼는 아직 설치하지 않았습니다.";
   btn.classList.toggle("hidden", !!installed && !running);
   btn.disabled = running;
-  $("#setEngine").querySelector('option[value="whisper"]').disabled = !installed;
+  const whisper = $("#setEngine").querySelector('option[value="whisper"]');
+  if (whisper) whisper.disabled = !installed;
 }
 
 async function installWhisper() {

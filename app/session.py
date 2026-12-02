@@ -11,6 +11,7 @@ import json
 import os
 import re
 import logging
+import sys
 import threading
 import time
 import uuid
@@ -316,6 +317,19 @@ class Session:
         Windows 는 이 요청을 '부른 스레드'에 묶어 두므로, 끝날 때까지 이 스레드가 붙들고 있다가 풉니다.
         PC 전원 설정 자체는 바꾸지 않습니다.
         """
+        if sys.platform == "darwin":
+            import subprocess
+
+            # -w: 말결이 갑자기 꺼져도 잠자기 막기가 남지 않게 함께 끝냅니다
+            try:
+                proc = subprocess.Popen(["/usr/bin/caffeinate", "-di", "-w", str(os.getpid())])
+            except OSError:
+                log.warning("잠자기 막기를 켜지 못했습니다", exc_info=True)
+                return
+            self._stop.wait()
+            proc.terminate()
+            proc.wait()
+            return
         if os.name != "nt":
             return
         import ctypes

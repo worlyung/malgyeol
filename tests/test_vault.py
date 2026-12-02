@@ -17,6 +17,7 @@ class VaultTests(unittest.TestCase):
         root = Path(tmp.name)
         self.vault_dir = root / "볼트" / "회의"
         self.vault_dir.mkdir(parents=True)
+        self._platform("win32")
         for name, value in (("DATA_DIR", root), ("SETTINGS_FILE", root / "settings.json"),
                             ("SECRETS_FILE", root / ".env"), ("SESSIONS_DIR", root / "sessions")):
             p = patch.object(paths, name, value)
@@ -26,6 +27,11 @@ class VaultTests(unittest.TestCase):
         self.addCleanup(lambda: setattr(config, "_cache", None))
         config.save({"vault": {"enabled": True, "folder": str(self.vault_dir)}})
         self.sid = self._meeting("20261127-100000-aaaa", "운영회의: 1차")
+
+    def _platform(self, name):
+        p = patch.object(vault.sys, "platform", name)
+        p.start()
+        self.addCleanup(p.stop)
 
     def _meeting(self, sid, title):
         d = paths.SESSIONS_DIR / sid
@@ -50,6 +56,35 @@ class VaultTests(unittest.TestCase):
         time.sleep(0.05)
         self.assertEqual(vault.save(self.sid), p)                  # 같은 노트를 새로 씀
         self.assertIn("## 요약\n\n- 안내판 금요일", p.read_text("utf-8"))
+
+    def test_mac_saves_one_word_file_with_summary(self):
+        from docx import Document
+
+        self._platform("darwin")
+        p = vault.save(self.sid)
+        self.assertEqual(p.name, "회의록_운영회의_ 1차_20261127.docx")
+        (paths.SESSIONS_DIR / self.sid / "summary.md").write_text("## 할 일\n- **안내판** 금요일", "utf-8")
+        self.assertEqual(vault.save(self.sid), p)                  # 요약이 생기면 같은 파일에 넣음
+        text = [x.text for x in Document(str(p)).paragraphs]
+        self.assertLess(text.index("안내판 금요일"), text.index("전체 기록"))
+        self.assertTrue(any("안내판은 금요일까지" in x for x in text))
+        self.assertEqual(len(list(self.vault_dir.iterdir())), 1)
+
+    def test_closing_window_waits_for_one_saved_file(self):
+        from app import main
+
+        sid = self.sid
+
+        class Running:
+            id, state = sid, "running"
+
+            def stop(self):
+                self.state = "finished"
+                main._maybe_save_vault({"type": "status", "status": {"id": sid, "state": "finished"}})
+
+        with patch.object(main.state, "session", Running()), patch.object(main, "_vault_saved", set()):
+            main.shutdown(5)
+        self.assertEqual(len(list(self.vault_dir.iterdir())), 1)
 
     def test_keeps_note_edited_in_obsidian(self):
         p = vault.save(self.sid)

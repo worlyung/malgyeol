@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from . import paths
@@ -34,7 +36,8 @@ DEFAULTS: dict[str, Any] = {
         "frame_threshold": 25,            # (Mac 전용) AlignAtt 프레임 임계값
     },
     "audio": {
-        "source": "loopback",             # loopback | microphone | file
+        # loopback(Windows 만) | microphone | file
+        "source": "loopback" if sys.platform == "win32" else "microphone",
         "device_index": None,             # None이면 기본 장치
         "record": True,
     },
@@ -71,8 +74,9 @@ DEFAULTS: dict[str, Any] = {
     },
     "vault": {
         # 회의가 끝나면 옵시디언 볼트(또는 아무 폴더)에 회의록 노트(.md)를 저장합니다
-        "enabled": False,
-        "folder": "",
+        # 맥은 따로 설정하지 않아도 바탕화면에 워드 문서로 저장합니다
+        "enabled": sys.platform == "darwin",
+        "folder": str(Path.home() / "Desktop") if sys.platform == "darwin" else "",
     },
     "export": {
         "timestamp": True,
@@ -224,6 +228,7 @@ def save(patch: dict[str, Any]) -> dict[str, Any]:
 def public() -> dict[str, Any]:
     """UI로 내보낼 설정 (API 키는 가립니다)."""
     cfg = load()
+    cfg["platform"] = sys.platform          # 화면에서 맥에 없는 기능(PC 소리·PC 위스퍼 설치)을 숨깁니다
     key = cfg["summary"].get("api_key") or ""
     cfg["summary"]["api_key"] = ("*" * max(0, len(key) - 4) + key[-4:]) if key else ""
     cfg["summary"]["has_key"] = bool(key)

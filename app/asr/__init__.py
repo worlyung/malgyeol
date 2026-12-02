@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 
 from .base import ASREngine, Word
 
@@ -28,6 +29,8 @@ def build_engine(cfg: dict) -> ASREngine:
 
             return SonioxEngine(cfg)
         if name == "soniox" or not whisper_installed():
+            if sys.platform == "darwin":
+                raise RuntimeError("Soniox API 키가 없습니다. 설정 → 음성인식에서 키를 넣어 주세요.")
             raise RuntimeError("Soniox API 키가 없습니다. 설정 → 음성인식에서 키를 넣거나, "
                                "인터넷 없이 쓰려면 'PC 위스퍼 설치'를 눌러 주세요.")
         log.info("Soniox 키가 없어 PC 위스퍼로 받아씁니다.")

@@ -2886,3 +2886,11 @@ body.engine-soniox .whisper-only {
 .ai-status.bad b {
   color: var(--warn);
 }
+
+/* 운영체제마다 다른 안내 */
+body:not(.mac) .mac-only,
+body.mac .win-only,
+body.mac .whisper-only,
+body.mac #whisperDetail {
+  display: none !important;
+}
