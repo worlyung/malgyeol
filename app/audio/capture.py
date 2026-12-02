@@ -52,6 +52,7 @@ class DeviceInfo:
         }
 
 
+NO_LOOPBACK = "이 컴퓨터에서는 컴퓨터 소리를 받을 수 없습니다. '마이크'나 '파일'을 골라 주세요."
 NO_OUTPUT_DEVICE = "이 PC에는 소리 출력 장치가 없어 PC 소리를 받을 수 없습니다. 스피커나 이어폰을 연결해주세요."
 
 
@@ -404,4 +405,6 @@ def make_source(
         from .pc_sound import PcSoundSource
 
         return PcSoundSource(device_index)
-    return DeviceSource(device_index=device_index, kind="microphone" if kind == "microphone" else "loopback")
+    if kind != "microphone":
+        raise AudioUnavailable(NO_LOOPBACK)      # 다른 장치(마이크)로 바꿔 녹음하면 안 됩니다
+    return DeviceSource(device_index=device_index, kind="microphone")

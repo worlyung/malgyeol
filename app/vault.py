@@ -1,4 +1,4 @@
-"""옵시디언 볼트(또는 아무 마크다운 폴더)에 회의록을 저장합니다.
+"""옵시디언 볼트(또는 아무 폴더)에 회의록을 저장합니다. Windows 는 마크다운(.md), 맥은 워드 문서(.docx)입니다.
 
 회의가 끝나거나 요약·메모 반영·화자 다시 나누기가 끝나면 같은 노트를 새로 씁니다.
 사용자가 옵시디언에서 노트를 직접 고쳤으면 덮어쓰지 않습니다. (말결이 마지막에 쓴 뒤로 파일이 바뀌었는지로 판단)
@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
+import threading
 import time
 from pathlib import Path
 
 from . import config, export, paths, session as session_mod
 
 log = logging.getLogger(__name__)
+_lock = threading.Lock()
 
 
 def _safe(text: str) -> str:
@@ -51,6 +54,11 @@ def render(meta: dict, segments: list[dict], summary: str = "") -> str:
 
 def save(session_id: str, force: bool = False) -> Path | None:
     """설정한 폴더에 회의록 노트를 씁니다. 저장 안 함 설정이면(force 아님) None."""
+    with _lock:              # 저장이 겹쳐도 같은 회의록이 두 개 생기지 않게
+        return _save(session_id, force)
+
+
+def _save(session_id: str, force: bool) -> Path | None:
     vcfg = config.load().get("vault") or {}
     if not force and not vcfg.get("enabled"):
         return None
@@ -63,7 +71,11 @@ def save(session_id: str, force: bool = False) -> Path | None:
     if not segments:
         return None
     sfile = paths.SESSIONS_DIR / session_id / "summary.md"
-    text = render({**meta, "id": session_id}, segments, sfile.read_text("utf-8") if sfile.exists() else "")
+    summary = sfile.read_text("utf-8") if sfile.exists() else ""
+    if sys.platform == "darwin":            # 두 번 누르면 바로 열리는 형식
+        ext, data = ".docx", export.to_docx(segments, meta.get("title") or "회의", meta=meta, summary=summary)
+    else:
+        ext, data = ".md", render({**meta, "id": session_id}, segments, summary).encode("utf-8")
 
     target = Path(meta["vault_file"]) if meta.get("vault_file") else None
     if target and target.parent != folder:
@@ -74,9 +86,9 @@ def save(session_id: str, force: bool = False) -> Path | None:
             raise RuntimeError(f"'{target.name}'을 직접 고쳐서 덮어쓰지 않았습니다.")
     if not target:
         base = f"회의록_{_safe(meta.get('title') or session_id)}_{_date(meta).replace('-', '')}"
-        target, n = folder / f"{base}.md", 2
+        target, n = folder / f"{base}{ext}", 2
         while target.exists():             # 같은 이름의 다른 회의록은 건드리지 않습니다
-            target, n = folder / f"{base}_{n}.md", n + 1
-    target.write_text(text, "utf-8")
+            target, n = folder / f"{base}_{n}{ext}", n + 1
+    target.write_bytes(data)
     session_mod.save_meta(session_id, {"vault_file": str(target), "vault_saved_at": target.stat().st_mtime})
     return target

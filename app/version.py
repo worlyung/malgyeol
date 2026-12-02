@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
 
 import httpx
 
-VERSION = "1.08"
+VERSION = "1.09"
 PRODUCT = "malgyeol"
 GITLAB = "https://gitlab.aigov.go.kr"
 PROJECT = "soyoung776/livecaption"
@@ -63,7 +64,10 @@ def fetch_latest(timeout: float = 6.0) -> dict | None:
     if data.get("product") != PRODUCT:
         return None
 
-    download = data.get("download") or {}
+    # 맥에는 Windows 설치 파일(.exe)을 권하지 않습니다. 맥 파일이 없는 버전은 새 버전으로 치지 않습니다.
+    download = data.get("download_mac" if sys.platform == "darwin" else "download") or {}
+    if sys.platform == "darwin" and not download:
+        return None
     url = str(download.get("url") or "")
     assets = ([{"name": download.get("name") or url.rsplit("/", 1)[-1], "url": url, "size": download.get("size", 0)}]
               if url.startswith("https://") else [])            # 설치 파일 주소는 https 만 씁니다

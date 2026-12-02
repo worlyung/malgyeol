@@ -1,0 +1,30 @@
+name: mac
+# 애플 칩 맥에서 테스트하고 설치 파일(.dmg)을 만듭니다. 공개 배포(릴리스)는 하지 않습니다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/mac]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # 배포용 파이썬(낮은 macOS 에서도 켜짐). build_mac 이 macOS 14 에서 켜지는지 다시 확인합니다.
+      - run: brew install uv && uv venv --managed-python --python 3.13 venv
+      - run: uv pip install --python venv/bin/python -r requirements.txt pyinstaller pillow
+      - run: venv/bin/python -m unittest discover -s tests
+      - run: venv/bin/python -m scripts.download_models --aux
+      - run: venv/bin/python -m scripts.build_mac
+        env:
+          PYTHONUTF8: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: malgyeol-mac
+          path: 배포/*.dmg
+          if-no-files-found: error
+          retention-days: 7

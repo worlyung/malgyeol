@@ -93,6 +93,11 @@ def shutdown(timeout: float = 120.0) -> None:
         deadline = time.time() + timeout
         while sess.state == "stopping" and time.time() < deadline:   # 완료 또는 오류면 끝
             time.sleep(0.2)
+        if sess.state == "finished":
+            _save_vault(sess.id)
+    for t in threading.enumerate():          # 쓰던 회의록 파일이 잘리지 않게 마저 쓰고 끝냅니다
+        if t.name == "vault-save":
+            t.join(10)
     try:
         state.stop_idle_face()
     except Exception:  # noqa: BLE001
@@ -718,7 +723,7 @@ def _elevenlabs(session_id: str) -> dict:
             store.save(force=True)
         session_mod.save_meta(session_id, {"segments": len(new)})
         if (config.load().get("vault") or {}).get("enabled"):
-            threading.Thread(target=_save_vault, args=(session_id,), daemon=True).start()
+            threading.Thread(target=_save_vault, args=(session_id,), name="vault-save", daemon=True).start()
         speakers = sorted({s.speaker for s in new}, key=lambda x: int(x.split()[-1]))
         return {"ok": True, "segments": len(new), "speakers": speakers}
     finally:
@@ -1219,6 +1224,10 @@ async def api_share_files(session_id: str) -> dict:
         files[1].write_bytes(export.summary_docx(summary.read_text("utf-8"), title))
     if sys.platform == "win32":
         os.startfile(folder)  # noqa: S606 - 사용자가 누른 공유 단추로 탐색기 창만 엽니다
+    elif sys.platform == "darwin":
+        import subprocess
+
+        subprocess.run(["/usr/bin/open", str(folder)], check=False)
     return {"folder": str(folder), "files": [f.name for f in files]}
 
 
@@ -1608,6 +1617,8 @@ async def api_whisper() -> dict:
 
 @app.post("/api/whisper/install")
 async def api_whisper_install() -> dict:
+    if sys.platform == "darwin":
+        raise HTTPException(400, "맥 버전에서는 PC 위스퍼를 설치할 수 없습니다.")
     if WHISPER_JOB["state"] != "running":
         WHISPER_JOB.update(state="running", message="준비 중...")
         threading.Thread(target=_install_whisper, name="whisper-install", daemon=True).start()

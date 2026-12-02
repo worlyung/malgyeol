@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -20,6 +21,14 @@ LAST_ERROR: dict[str, str] = {}   # 로그인 확인이 왜 실패했는지 (설
 def _refresh_path() -> None:
     """바탕화면 아이콘으로 켜면 예전 PATH 를 물려받아 새로 깐 claude·codex(와 codex 가 쓰는 node)를
     못 찾을 때가 있어, Windows 에 저장된 지금의 PATH(사용자·시스템)에서 빠진 폴더를 채워 넣습니다."""
+    if sys.platform == "darwin":
+        have = os.environ.get("PATH", "").split(os.pathsep)
+        home = os.path.expanduser("~")
+        # Finder 로 켠 앱은 터미널의 PATH 를 물려받지 않으므로 흔한 설치 위치를 더합니다
+        extra = [p for p in (f"{home}/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", f"{home}/.npm-global/bin")
+                 if p not in have]
+        os.environ["PATH"] = os.pathsep.join([*filter(None, have), *extra])
+        return
     if os.name != "nt":
         return
     import winreg

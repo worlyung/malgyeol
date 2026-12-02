@@ -70,6 +70,23 @@ def wait_until_ready(port: int, timeout: float = 30.0) -> bool:
 MINI_SIZE = (560, 230)        # 자막 창 크기 (최근 세 문장 + 지금 말)
 
 
+def on_window_thread(window, fn) -> None:
+    """창 크기·맨 위 띄우기를 창을 그리는 스레드에서 차례로 하게 맡깁니다.
+
+    Windows 에서 다른 스레드가 창을 직접 바꾸다가, 마침 창이 화면 쪽 일을 처리하는 중이면
+    Windows 가 말결을 강제로 끕니다(0x8001010d — 자막 창에서 '크게 보기'를 누르면 꺼지던 문제).
+    """
+    if sys.platform != "win32":
+        fn()
+        return
+    from System import Action
+    from webview.platforms.winforms import BrowserView
+
+    form = BrowserView.instances.get(window.uid)
+    if form is not None:
+        form.BeginInvoke(Action(fn))
+
+
 class WindowApi:
     """화면(JS)에서 부르는 창 조작. window.pywebview.api.* 로 불립니다."""
 
@@ -78,9 +95,14 @@ class WindowApi:
         self._saved: tuple[int, int] | None = None
 
     def set_mini(self, on: bool) -> bool:
-        w = self._window
-        if w is None:
+        if self._window is None:
             return False
+        on_window_thread(self._window, lambda: self._set_mini(on))
+        return True
+
+    def _set_mini(self, on: bool) -> None:
+        w = self._window
+        w.restore()             # 최대화한 채로 바꾸면 크기가 엉뚱하게 남습니다
         if on:
             if self._saved is None:
                 self._saved = (w.width, w.height)
@@ -91,7 +113,6 @@ class WindowApi:
             if self._saved:
                 w.resize(*self._saved)
                 self._saved = None
-        return True
 
     def pick_folder(self) -> str:
         """폴더 고르기 창 (옵시디언 볼트 저장 위치)."""
@@ -110,7 +131,7 @@ class WindowApi:
             return False
         target = (min(w.width, int(avail_w * 0.92)), min(w.height, int(avail_h * 0.92)))
         if target != (w.width, w.height):
-            w.resize(*target)
+            on_window_thread(w, lambda: w.resize(*target))
         return True
 
 
@@ -157,6 +178,9 @@ def main() -> int:
         confirm_close=False,
         js_api=bridge,
     )
+    if sys.platform == "darwin":
+        # 맥의 Cmd+Q 는 webview.start() 로 돌아오지 않고 바로 꺼지므로, 닫히기 직전에 저장하고 끝냅니다.
+        bridge._window.events.closing += lambda: finish()
     icon = paths.ROOT / "assets" / "icon.ico"
     webview.start(
         private_mode=False,

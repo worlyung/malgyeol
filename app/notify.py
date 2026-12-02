@@ -31,6 +31,10 @@ $xml.SelectSingleNode('/toast').AppendChild($audio) > $null
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:LT_APPID).Show($toast)
 """
+# 맥: 내용은 스크립트에 끼워 넣지 않고 인자로 넘깁니다. 소리는 내지 않습니다.
+_MAC_SCRIPT = ("on run argv\n"
+               "display notification (item 2 of argv) with title (item 1 of argv)\n"
+               "end run")
 _ENCODED = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
 
 _last: dict[str, float] = {}
@@ -51,7 +55,7 @@ def find_keywords(text: str, keywords: list[str]) -> list[str]:
 
 def toast(title: str, body: str, key: str = "") -> bool:
     """Windows 알림을 띄웁니다. 같은 key 는 QUIET_SEC 동안 한 번만. 띄웠으면 True."""
-    if sys.platform != "win32":
+    if sys.platform not in ("win32", "darwin"):
         return False
     now = time.monotonic()
     with _lock:
@@ -66,6 +70,10 @@ def toast(title: str, body: str, key: str = "") -> bool:
 
 def _run(env: dict) -> None:
     try:
+        if sys.platform == "darwin":
+            subprocess.run(["/usr/bin/osascript", "-e", _MAC_SCRIPT, "--", env["LT_TITLE"], env["LT_BODY"]],
+                           timeout=20, capture_output=True)
+            return
         subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", _ENCODED],
             env=env, timeout=20, capture_output=True,

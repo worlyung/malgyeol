@@ -102,11 +102,16 @@ def _docx_head(doc, title: str, meta: dict | None) -> None:  # noqa: ANN001
 
 
 def to_docx(segments: list[dict], title: str = "", timestamp: bool = True, speaker: bool = True,
-            meta: dict | None = None) -> bytes:
+            meta: dict | None = None, summary: str = "") -> bytes:
+    """녹취록 워드 문서. summary 를 주면 앞에 요약을 함께 넣습니다."""
     from docx.shared import Pt
 
     doc = _new_doc()
     _docx_head(doc, title, meta)
+    if summary.strip():
+        doc.add_heading("요약", level=2)
+        _add_markdown(doc, summary)
+        doc.add_heading("전체 기록", level=2)
 
     last_speaker = None
     for s in segments:
@@ -131,11 +136,8 @@ def summary_md(summary: str, title: str = "") -> str:
     return (f"# {title} — 회의 요약\n\n" if title else "") + summary.strip() + "\n"
 
 
-def summary_docx(summary: str, title: str = "") -> bytes:
-    """AI 요약(마크다운: 제목·목록·굵게·구분선)을 워드 문서로 옮깁니다."""
-    doc = _new_doc()
-    if title:
-        doc.add_heading(f"{title} — 회의 요약", level=1)
+def _add_markdown(doc, summary: str) -> None:  # noqa: ANN001
+    """AI 요약(마크다운: 제목·목록·굵게·구분선)을 워드 문서에 더합니다."""
 
     def add_runs(p, text: str) -> None:  # noqa: ANN001
         for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
@@ -154,6 +156,14 @@ def summary_docx(summary: str, title: str = "") -> bytes:
             add_runs(doc.add_paragraph(style="List Number"), m.group(1))
         else:
             add_runs(doc.add_paragraph(), line.lstrip("> "))
+
+
+def summary_docx(summary: str, title: str = "") -> bytes:
+    """AI 요약을 워드 문서로 옮깁니다."""
+    doc = _new_doc()
+    if title:
+        doc.add_heading(f"{title} — 회의 요약", level=1)
+    _add_markdown(doc, summary)
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()

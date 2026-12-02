@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-DATA_DIR = Path(os.environ.get("LT_DATA_DIR", ROOT / "data"))
-MODELS_DIR = DATA_DIR / "models"
+# 맥 앱(.app)은 새 버전으로 통째로 바뀌므로, 기록과 설정은 앱 밖 사용자 폴더에 둡니다.
+MAC_APP = sys.platform == "darwin" and bool(getattr(sys, "frozen", False))
+DATA_DIR = Path(os.environ.get("LT_DATA_DIR") or (
+    Path.home() / "Library" / "Application Support" / "Malgyeol" if MAC_APP else ROOT / "data"))
+MODELS_DIR = ROOT / "models" if MAC_APP else DATA_DIR / "models"
 SESSIONS_DIR = DATA_DIR / "sessions"
 FACES_DIR = DATA_DIR / "faces"
 WEB_DIR = ROOT / "web"
@@ -25,8 +29,10 @@ SPEAKER_EMBED_MODEL = MODELS_DIR / "3dspeaker_speech_campplus_sv_zh_en_16k-commo
 
 
 def ensure_dirs() -> None:
-    for d in (DATA_DIR, MODELS_DIR, SESSIONS_DIR, FACES_DIR):
+    for d in (DATA_DIR, SESSIONS_DIR, FACES_DIR):
         d.mkdir(parents=True, exist_ok=True)
+    if not MAC_APP:                       # 맥 앱의 모델은 앱 안에 있어 만들 필요가 없습니다
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def ascii_safe(path: Path) -> str:
