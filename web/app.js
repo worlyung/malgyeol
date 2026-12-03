@@ -153,15 +153,24 @@ function applySegmentUpdates(list, sessionId) {
       const live = S.segments.find((s) => s.id === up.id);
       if (live) Object.assign(live, up);
       const row = $("#transcript").querySelector(`.seg[data-id="${up.id}"]`);
-      if (row) paintSpeaker(row, up.speaker, up.speaker_source, up.cands);
+      if (row) { paintSpeaker(row, up.speaker, up.speaker_source, up.cands); paintTranslation(row, up.translation); }
     }
     if (sessionId === S.archive.id) {
       const arch = S.archive.segments.find((s) => s.id === up.id);
       if (arch) Object.assign(arch, up);
       const row = $("#archTranscript").querySelector(`.seg[data-id="${up.id}"]`);
-      if (row) paintSpeaker(row, up.speaker, up.speaker_source, up.cands);
+      if (row) { paintSpeaker(row, up.speaker, up.speaker_source, up.cands); paintTranslation(row, up.translation); }
     }
   });
+  renderMini();
+}
+
+// 외국어 문장 아래 한국어 번역 (app/translate.py 가 뒤따라 채웁니다)
+function paintTranslation(row, text) {
+  const el = row.querySelector(".tr");
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("hidden", !text);
 }
 
 /* ───────────────── 화자 구분 스위치 (얼굴 / 목소리 / 맥락) ─────────────────
@@ -388,6 +397,7 @@ function segmentNode(seg, sessionId) {
     <div class="body">
       <div class="sp"></div>
       <div class="tx"${fixed}>${highlightHtml(seg.text)}</div>
+      <div class="tr${seg.translation ? "" : " hidden"}">${escapeHtml(seg.translation || "")}</div>
     </div>
     <div class="aside">
       <div class="t">${hms(seg.start)}</div>
@@ -789,7 +799,8 @@ function renderMini() {
   const lines = (S.segments || []).slice(-3);
   $("#miniTitle").textContent = $("#title").value.trim() || "말결";
   $("#miniLines").innerHTML = lines.length
-    ? lines.map((s) => `<p><b>${escapeHtml(s.speaker || "")}</b> ${escapeHtml(s.text || "")}</p>`).join("")
+    ? lines.map((s) => `<p><b>${escapeHtml(s.speaker || "")}</b> ${escapeHtml(s.translation || s.text || "")}`
+        + (s.translation ? `<small class="orig">${escapeHtml(s.text || "")}</small>` : "") + "</p>").join("")
     : `<p class="note">${S.running ? "말이 들리면 여기에 자막이 나옵니다." : "받아쓰기를 시작하면 여기에 자막이 나옵니다."}</p>`;
   const now = S.running ? (S.partialText || "") : "";
   $("#miniPartial").textContent = now.length > 48 ? "…" + now.slice(-48) : now;
@@ -2038,6 +2049,8 @@ function fillSettings(cfg) {
   $("#setVaultFolder").value = cfg.vault?.folder || "";
   $("#setEngine").value = cfg.platform === "darwin" || a.engine === "auto" || a.engine === "soniox" ? "auto" : "whisper";
   $("#setSonioxKey").value = a.soniox_key || "";
+  $("#setTranslate").checked = !!cfg.translate?.enabled;
+  $("#setGeminiKey").value = cfg.translate?.gemini_key || "";
   paintWhisper(a.whisper_installed);
   // PC 위스퍼로 받아쓸 때만 쓰는 칸: 성능(미리보기 간격)·위스퍼 세부 설정
   const whisperOn = a.engine === "whisper" || a.engine === "faster-whisper" || !a.soniox_key;
@@ -2080,7 +2093,7 @@ async function loadMonitors(sel) {
 const SETTING_IDS = ["setPerf", "setWhisperModel", "setDeviceType", "setCompute", "setLang",
                      "setSilence", "setBeam", "setThreads", "setLowPrio", "setFace", "setMonitor",
                      "setFaceTh", "setVoice", "setVoiceTh", "setAutoEnroll", "setContext", "setCorrect", "setCorrectTh", "setProvider",
-                     "setKey", "setSumModel", "setElevenKey", "setEngine", "setSonioxKey", "setVaultOn", "setVaultFolder", "setSumModelSel"];
+                     "setKey", "setSumModel", "setElevenKey", "setEngine", "setSonioxKey", "setTranslate", "setGeminiKey", "setVaultOn", "setVaultFolder", "setSumModelSel"];
 
 function collectSettings() {
   const num = (id) => parseFloat($(id).value);
@@ -2109,6 +2122,7 @@ function collectSettings() {
       correction_enabled: $("#setCorrect").checked, correction_threshold: num("#setCorrectTh"),
     },
     vault: { enabled: $("#setVaultOn").checked, folder: $("#setVaultFolder").value.trim() },
+    translate: { enabled: $("#setTranslate").checked, gemini_key: $("#setGeminiKey").value },
     summary: {
       provider: $("#setProvider").value, model: currentSumModel(),
       api_key: $("#setKey").value,

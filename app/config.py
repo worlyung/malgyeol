@@ -71,6 +71,9 @@ DEFAULTS: dict[str, Any] = {
         "model": "",                      # 비우면 제공자별 기본 모델
         "base_url": "",                   # 사내 프록시 등 사용 시
     },
+    "translate": {
+        "enabled": False,                 # 외국어 문장을 한국어로 옮겨 함께 보여줌 (app/translate.py, Gemini 키 필요)
+    },
     "alerts": {
         "keywords": [],                   # 관심 키워드 (담당 사업명·소속 부서명 등)
         "os_notify": True,                # Windows 알림 (녹음에 섞이지 않도록 소리는 내지 않습니다)
@@ -132,6 +135,13 @@ SONIOX_KEY = "SONIOX_API_KEY"             # 받아쓰기(Soniox)용. data/.env �
 
 def soniox_key() -> str:
     return _read_api_key(SONIOX_KEY) or ""
+
+
+GEMINI_KEY = "GEMINI_API_KEY"             # 외국어 번역(Gemini)용. data/.env 에만 둡니다
+
+
+def gemini_key() -> str:
+    return _read_api_key(GEMINI_KEY) or ""
 
 
 def _read_api_key(name: str = "SUMMARY_API_KEY") -> str | None:
@@ -218,6 +228,9 @@ def save(patch: dict[str, Any]) -> dict[str, Any]:
         asr_patch = patch.get("asr")
         if isinstance(asr_patch, dict) and "soniox_key" in asr_patch:
             _write_api_key(str(asr_patch.pop("soniox_key")).strip(), SONIOX_KEY)
+        tr_patch = patch.get("translate")
+        if isinstance(tr_patch, dict) and "gemini_key" in tr_patch:
+            _write_api_key(str(tr_patch.pop("gemini_key")).strip(), GEMINI_KEY)
         merged = _merge(current, patch)
         merged["summary"]["api_key"] = _read_api_key() or ""
         paths.ensure_dirs()
@@ -242,6 +255,8 @@ def public() -> dict[str, Any]:
     cfg["speaker"]["elevenlabs_key"] = ("*" * max(0, len(el) - 4) + el[-4:]) if el else ""
     sx = soniox_key()
     cfg["asr"]["soniox_key"] = ("*" * max(0, len(sx) - 4) + sx[-4:]) if sx else ""
+    gk = gemini_key()
+    cfg["translate"]["gemini_key"] = ("*" * max(0, len(gk) - 4) + gk[-4:]) if gk else ""
     from .asr import whisper_installed
 
     cfg["asr"]["whisper_installed"] = whisper_installed()

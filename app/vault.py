@@ -48,7 +48,7 @@ def render(meta: dict, segments: list[dict], summary: str = "") -> str:
         body += ["## 요약", "", summary.strip(), ""]
     body += ["## 전체 기록", ""]
     for s in segments:                     # 문장마다 빈 줄 (옵시디언 밖의 마크다운 보기에서도 줄이 붙지 않게)
-        body += [f"**[{export.hms(s['start'])}] {s.get('speaker') or '화자 미상'}:** {s['text']}", ""]
+        body += [f"**[{export.hms(s['start'])}] {s.get('speaker') or '화자 미상'}:** {export.said(s)}", ""]
     return "\n".join(fm + body).rstrip() + "\n"
 
 

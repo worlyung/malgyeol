@@ -428,6 +428,18 @@
         </div>
       </section>
 
+      <section class="card span-2 setting-panel hidden" data-setting-panel="recognition">
+        <div class="card-head"><b>외국어 번역</b></div>
+        <div class="hint">
+          외국어(영어·베트남어 등)로 말한 문장 아래에 한국어 번역을 붙입니다. 자막 창과 회의록에도 함께 나옵니다.
+          받아쓴 글이 Gemini 서버로 전송되니 상담처럼 밖으로 나가면 안 되는 회의에는 끄세요.
+        </div>
+        <div class="form">
+          <label class="check"><input id="setTranslate" type="checkbox"> 외국어 문장을 한국어로 번역</label>
+          <label>Gemini API 키<input id="setGeminiKey" type="password" placeholder="aistudio.google.com 에서 발급" autocomplete="off"></label>
+        </div>
+      </section>
+
       <section id="whisperDetail" class="card span-2 setting-panel hidden" data-setting-panel="recognition">
         <div class="card-head"><b>음성인식 세부 (PC 위스퍼)</b></div>
         <div class="hint">

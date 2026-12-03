@@ -1075,6 +1075,19 @@ body.is-running .nav-live-dot {
   overflow-wrap: anywhere;
   letter-spacing: -0.015em;
 }
+.seg .tr {
+  font-size: 15px;
+  line-height: 1.7;
+  margin-top: 2px;
+  padding-left: 10px;
+  border-left: 3px solid var(--primary);
+  font-weight: 600;
+}
+#miniLines .orig {
+  display: block;
+  font-size: .8em;
+  opacity: .65;
+}
 .seg .aside {
   display: flex;
   flex-direction: column;
