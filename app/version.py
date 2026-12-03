@@ -19,7 +19,7 @@ import time
 
 import httpx
 
-VERSION = "1.09"
+VERSION = "1.10"
 PRODUCT = "malgyeol"
 GITLAB = "https://gitlab.aigov.go.kr"
 PROJECT = "soyoung776/livecaption"
