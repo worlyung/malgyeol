@@ -14,7 +14,7 @@ class TranslateTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         for name, value in (("DATA_DIR", self.root), ("SETTINGS_FILE", self.root / "settings.json"),
-                            ("SECRETS_FILE", self.root / ".env")):
+                            ("SECRETS_FILE", self.root / ".env"), ("GLOSSARY_FILE", self.root / "glossary.json")):
             p = patch.object(paths, name, value)
             p.start()
             self.addCleanup(p.stop)
