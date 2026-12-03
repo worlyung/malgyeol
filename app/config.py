@@ -72,7 +72,7 @@ DEFAULTS: dict[str, Any] = {
         "base_url": "",                   # 사내 프록시 등 사용 시
     },
     "translate": {
-        "enabled": False,                 # 외국어 문장을 한국어로 옮겨 함께 보여줌 (app/translate.py, Gemini 키 필요)
+        "enabled": True,                  # 외국어 문장을 한국어로 옮겨 함께 보여줌 (app/translate.py). 한국어 문장은 그대로
     },
     "alerts": {
         "keywords": [],                   # 관심 키워드 (담당 사업명·소속 부서명 등)
