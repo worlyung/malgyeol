@@ -751,8 +751,13 @@ document.addEventListener("keydown", (e) => {
 // (볼륨을 0으로 하거나 음소거해도 받아 적습니다. 장치 칸은 마이크일 때만)
 function updateSourceFields() {
   const src = $("#source").value;
+  const mac = document.body.classList.contains("mac");
   $("#filePick").classList.toggle("hidden", src !== "file");
-  $("#deviceField").classList.toggle("hidden", src !== "microphone");
+  $("#deviceField").classList.toggle("hidden", src !== "microphone" && !(mac && src === "loopback"));
+  if (mac && src === "loopback") {
+    $("#sourceHint").textContent = "줌·구글 미트처럼 컴퓨터에서 나는 소리와 내 마이크를 함께 받아씁니다. 스피커로 들으면 상대 목소리가 두 번 들어가니 이어폰을 쓰세요.";
+    return;
+  }
   $("#sourceHint").textContent = {loopback:"PC에서 재생되는 모든 소리를 받아씁니다. 중계 탭의 소리는 켜 두세요.",microphone:"사용할 마이크를 선택하세요. 주변의 대화도 함께 녹음됩니다.",file:"음성·영상 파일 또는 직접 재생 가능한 영상 주소 중 하나를 입력하세요."}[src];
 }
 $("#source").addEventListener("change", () => { updateSourceFields(); loadDevices(); });
@@ -819,7 +824,8 @@ $("#fileInput").addEventListener("change", () => {
 });
 
 async function loadDevices() {
-  const kind = $("#source").value;
+  // 맥 '회의 소리'는 컴퓨터 소리와 함께 쓸 마이크를 고릅니다
+  const kind = $("#source").value === "loopback" && document.body.classList.contains("mac") ? "microphone" : $("#source").value;
   if (kind === "file") return;
   try {
     const { devices } = await api("/api/devices");
@@ -867,7 +873,7 @@ $("#startBtn").addEventListener("click", async () => {
       return toast("파일을 고르거나 주소를 넣으세요", true);
     }
   } else {
-    if (body.source === "microphone" && !$("#device").value) { toast("사용할 마이크가 없습니다. 연결 상태를 확인해 주세요.",true); return; }
+    if (!$("#deviceField").classList.contains("hidden") && !$("#device").value) { toast("사용할 마이크가 없습니다. 연결 상태를 확인해 주세요.",true); return; }
     body.device_index = parseInt($("#device").value, 10);
   }
   starting = true;
@@ -2013,11 +2019,10 @@ function applyPlatform(platform) {
   document.querySelectorAll(".shortcut-list kbd").forEach((k) => { if (k.textContent === "Ctrl") k.textContent = "⌘"; });
   const hint = $("#externalPromptDialog").querySelector("p.hint");
   hint.textContent = hint.textContent.replace("Ctrl+C", "⌘C");
-  const src = $("#source");
-  const wasLoopback = src.value === "loopback";
-  src.querySelector('option[value="loopback"]')?.remove();
+  const loopback = $("#source").querySelector('option[value="loopback"]');
+  if (loopback) loopback.textContent = "회의 소리 (컴퓨터 + 내 마이크)";
   $("#setEngine").querySelector('option[value="whisper"]')?.remove();
-  if (wasLoopback) { src.value = "microphone"; src.dispatchEvent(new Event("change")); }
+  $("#source").dispatchEvent(new Event("change"));
 }
 
 function fillSettings(cfg) {

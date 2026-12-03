@@ -63,6 +63,8 @@ def _save(session_id: str, force: bool) -> Path | None:
     if not force and not vcfg.get("enabled"):
         return None
     folder = Path(vcfg.get("folder") or "")
+    if str(folder) == config.MAC_NOTES_DIR:
+        folder.mkdir(parents=True, exist_ok=True)      # 맥 기본 폴더는 처음 저장할 때 만듭니다
     if not str(folder).strip() or not folder.is_dir():
         raise RuntimeError("설정 → 노트 저장에서 저장할 폴더를 먼저 고르세요.")
     meta = session_mod.read_meta(session_id)

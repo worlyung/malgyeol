@@ -172,6 +172,8 @@ class SonioxEngine(ASREngine):
             self._finals, self._partial = [], []
         self._error = None
         self._offset = 0.0
+        self._sent = 0.0           # 앞 회의에서 보낸 시간이 다음 회의 시간에 더해지지 않게
+        self._reconnects = []
 
     def reset(self) -> None:
         """조용한 구간을 버릴 때도 불리지만, 서버 연결은 그대로 이어 갑니다."""

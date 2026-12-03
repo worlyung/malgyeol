@@ -405,6 +405,11 @@ def make_source(
         from .pc_sound import PcSoundSource
 
         return PcSoundSource(device_index)
+    if kind in ("loopback", "silent") and sys.platform == "darwin":
+        # 맥 '회의 소리': 컴퓨터 소리 + 내 마이크 (app/audio/mac_sound.py)
+        from .mac_sound import MacMeetingSource
+
+        return MacMeetingSource(device_index)
     if kind != "microphone":
         raise AudioUnavailable(NO_LOOPBACK)      # 다른 장치(마이크)로 바꿔 녹음하면 안 됩니다
     return DeviceSource(device_index=device_index, kind="microphone")

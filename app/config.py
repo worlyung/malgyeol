@@ -13,6 +13,9 @@ from typing import Any
 
 from . import paths
 
+# 맥: 바탕화면을 어지럽히지 않게 문서 폴더 안에 저장합니다 (없으면 만듦)
+MAC_NOTES_DIR = str(Path.home() / "Documents" / "말결 회의록")
+
 DEFAULTS: dict[str, Any] = {
     "asr": {
         "engine": "auto",                 # auto(Soniox 키가 있으면 Soniox, 없으면 PC 위스퍼) | soniox | faster-whisper | lightning-simulwhisper
@@ -37,7 +40,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "audio": {
         # loopback(Windows 만) | microphone | file
-        "source": "loopback" if sys.platform == "win32" else "microphone",
+        "source": "loopback" if sys.platform in ("win32", "darwin") else "microphone",
         "device_index": None,             # None이면 기본 장치
         "record": True,
     },
@@ -74,9 +77,9 @@ DEFAULTS: dict[str, Any] = {
     },
     "vault": {
         # 회의가 끝나면 옵시디언 볼트(또는 아무 폴더)에 회의록 노트(.md)를 저장합니다
-        # 맥은 따로 설정하지 않아도 바탕화면에 워드 문서로 저장합니다
+        # 맥은 따로 설정하지 않아도 문서 폴더의 '말결 회의록'에 워드 문서로 저장합니다
         "enabled": sys.platform == "darwin",
-        "folder": str(Path.home() / "Desktop") if sys.platform == "darwin" else "",
+        "folder": MAC_NOTES_DIR if sys.platform == "darwin" else "",
     },
     "export": {
         "timestamp": True,
@@ -188,6 +191,9 @@ def load() -> dict[str, Any]:
                 _cache = _merge(DEFAULTS, saved)
                 if _cache["asr"].get("engine") == "faster-whisper":
                     _cache["asr"]["engine"] = "auto"
+                # 1.09 맥은 바탕화면에 저장했습니다 → 문서 폴더의 '말결 회의록'으로 옮깁니다
+                if sys.platform == "darwin" and _cache["vault"].get("folder") == str(Path.home() / "Desktop"):
+                    _cache["vault"]["folder"] = MAC_NOTES_DIR
                 for key in LEGACY_GLOSSARY_KEYS:     # 없앤 기능의 옛 설정은 버립니다 (다음 저장 때 파일에서도 빠짐)
                     _cache["glossary"].pop(key, None)
                 _cache_stamp = stamp
