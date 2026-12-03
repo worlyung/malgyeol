@@ -57,6 +57,15 @@ def glossary_terms() -> list[str]:
         return []
 
 
+TRANSLATION = {"type": "one_way", "target_language": "ko"}
+
+
+def _soniox_translates() -> bool:
+    from .. import config, translate
+
+    return translate.mode(config.load()) == "soniox"
+
+
 class SonioxEngine(ASREngine):
     sep = ""
     name = "soniox"
@@ -104,10 +113,8 @@ class SonioxEngine(ASREngine):
         terms = glossary_terms()
         if terms:
             start["context"] = {"terms": terms}
-        from .. import config, translate
-
-        if translate.mode(config.load()) == "soniox":
-            start["translation"] = {"type": "one_way", "target_language": "ko"}
+        if _soniox_translates():
+            start["translation"] = TRANSLATION
         ws.send(json.dumps(start, ensure_ascii=False))
         self._ws = ws
         self._sent = 0.0
@@ -299,6 +306,8 @@ class SonioxEngine(ASREngine):
                 terms = glossary_terms()
                 if terms:
                     body["context"] = {"terms": terms}
+                if _soniox_translates():
+                    body["translation"] = TRANSLATION
                 tid = ok(c.post(f"{api}/transcriptions", headers=h, json=body))["id"]
                 while True:
                     st = ok(c.get(f"{api}/transcriptions/{tid}", headers=h))
@@ -314,7 +323,16 @@ class SonioxEngine(ASREngine):
                         c.delete(url, headers=h)
                     except Exception:  # noqa: BLE001
                         log.warning("Soniox 서버의 사본을 지우지 못했습니다: %s", url)
-        tokens = [t for t in tokens if "start_ms" in t and t.get("text") not in ("<end>", "<fin>")]
+        pieces, last_end = [], 0.0
+        for t in tokens:                    # 번역 조각은 바로 앞 원문 말에 짝짓습니다 (실시간과 같은 방식)
+            if t.get("translation_status") == "translation":
+                pieces.append((last_end, t.get("text", "")))
+            elif "end_ms" in t:
+                last_end = t["end_ms"] / 1000
+        with self._lock:
+            self._translations = pieces
+        tokens = [t for t in tokens if "start_ms" in t and t.get("text") not in ("<end>", "<fin>")
+                  and t.get("translation_status") != "translation"]
         words = [Word(t["start_ms"] / 1000, t["end_ms"] / 1000, t["text"], float(t.get("confidence", 1.0)))
                  for t in tokens]
         return words, [str(t.get("speaker") or "") for t in tokens]
