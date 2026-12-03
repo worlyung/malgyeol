@@ -70,6 +70,21 @@ class VaultTests(unittest.TestCase):
         self.assertTrue(any("안내판은 금요일까지" in x for x in text))
         self.assertEqual(len(list(self.vault_dir.iterdir())), 1)
 
+    def test_mac_default_folder_is_made_and_desktop_moves_there(self):
+        notes = Path(self.vault_dir).parent / "말결 회의록"
+        self._platform("darwin")
+        with patch.object(config, "MAC_NOTES_DIR", str(notes)):
+            config.save({"vault": {"enabled": True, "folder": str(notes)}})
+            self.assertTrue(vault.save(self.sid).parent == notes and notes.is_dir())
+        desktop = str(Path.home() / "Desktop")
+        config.save({"vault": {"enabled": True, "folder": desktop}})
+        config._cache = None
+        with patch.object(config.sys, "platform", "darwin"):
+            self.assertEqual(config.load()["vault"]["folder"], config.MAC_NOTES_DIR)
+        config._cache = None
+        with patch.object(config.sys, "platform", "win32"):
+            self.assertEqual(config.load()["vault"]["folder"], desktop)
+
     def test_closing_window_waits_for_one_saved_file(self):
         from app import main
 

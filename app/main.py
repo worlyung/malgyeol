@@ -398,6 +398,9 @@ async def api_set_settings(patch: dict = Body(...)) -> dict:
     sx = (patch.get("asr") or {}).get("soniox_key")
     if sx and set(sx[:-4]) == {"*"}:
         patch["asr"].pop("soniox_key")
+    gk = (patch.get("translate") or {}).get("gemini_key")
+    if gk and set(gk[:-4]) == {"*"}:
+        patch["translate"].pop("gemini_key")
     before = config.load()
     config.save(patch)
     _apply_live_settings(before, config.load())

@@ -5,7 +5,12 @@
     python -m scripts.download_models --aux
     python -m scripts.build_mac              # → 배포/Malgyeol-<버전>-Mac.dmg
 
-애플 개발자 인증은 하지 않고 임시 서명만 합니다. 받는 사람은 처음 한 번 보안 설정에서 열기를 허용해야 합니다.
+애플 개발자 인증은 하지 않습니다. 받는 사람은 처음 한 번 보안 설정에서 열기를 허용해야 합니다.
+
+배포판은 말결 전용 인증서로 서명합니다. 임시 서명(-)은 만들 때마다 서명이 바뀌어, 맥이 다른 앱으로 보고
+'화면 및 시스템 오디오 녹음'·마이크 권한을 업데이트할 때마다 다시 묻습니다. 같은 인증서로 서명하면 권한이 유지됩니다.
+    MALGYEOL_SIGN_ID="Malgyeol Local Signing" MALGYEOL_SIGN_KEYCHAIN=~/.malgyeol-sign/malgyeol-sign.keychain-db
+    (인증서와 키체인 암호는 그 맥의 ~/.malgyeol-sign 에만 있습니다. 빌드 전에 키체인을 잠금 해제합니다)
 """
 from __future__ import annotations
 
@@ -53,6 +58,10 @@ def build_app() -> Path:
             "--hidden-import", "webview.platforms.cocoa"]
     for m in models:                 # 사용자 폴더(data)는 통째로 넣지 않고 모델 파일만 골라 넣습니다
         args += ["--add-data", f"{m}:models"]
+    helper = WORK / "malgyeol-audio"                 # 컴퓨터 소리 도우미 (app/audio/mac_sound.py)
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    run("swiftc", "-O", "-target", f"arm64-apple-macos{MIN_MACOS}", "-o", helper, ROOT / "scripts" / "mac_audio.swift")
+    args += ["--add-binary", f"{helper}:bin"]
     run(*args, ROOT / "scripts" / "mac_main.py", cwd=ROOT)
 
     app = WORK / "dist" / f"{NAME}.app"
@@ -68,13 +77,15 @@ def build_app() -> Path:
         "LSMinimumSystemVersion": MIN_MACOS,
         "NSHighResolutionCapable": True,
         "NSMicrophoneUsageDescription": "회의 내용을 받아쓰고 녹음하려면 마이크가 필요합니다.",
-        "NSDesktopFolderUsageDescription": "회의가 끝나면 회의록을 바탕화면에 저장합니다.",
-        "NSDocumentsFolderUsageDescription": "공유할 회의록을 문서 폴더에 저장합니다.",
+        "NSDesktopFolderUsageDescription": "고른 폴더가 바탕화면에 있으면 회의록을 그곳에 저장합니다.",
+        "NSDocumentsFolderUsageDescription": "회의가 끝나면 회의록을 문서 폴더의 '말결 회의록' 폴더에 저장합니다.",
         # 앱 창이 같은 컴퓨터의 http 서버(127.0.0.1)만 열 수 있게 합니다
         "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
     })
     info.write_bytes(plistlib.dumps(data))
-    run("codesign", "--force", "--deep", "--sign", "-", app)      # Info.plist 를 바꿨으므로 다시 서명
+    sign_id = os.environ.get("MALGYEOL_SIGN_ID", "-")             # 없으면 임시 서명 (시험용)
+    keychain = ["--keychain", os.environ["MALGYEOL_SIGN_KEYCHAIN"]] if os.environ.get("MALGYEOL_SIGN_KEYCHAIN") else []
+    run("codesign", "--force", "--deep", "--sign", sign_id, *keychain, app)    # Info.plist 를 바꿨으므로 다시 서명
     run("codesign", "--verify", "--deep", "--strict", app)
     return app
 

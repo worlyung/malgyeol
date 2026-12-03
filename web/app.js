@@ -153,15 +153,24 @@ function applySegmentUpdates(list, sessionId) {
       const live = S.segments.find((s) => s.id === up.id);
       if (live) Object.assign(live, up);
       const row = $("#transcript").querySelector(`.seg[data-id="${up.id}"]`);
-      if (row) paintSpeaker(row, up.speaker, up.speaker_source, up.cands);
+      if (row) { paintSpeaker(row, up.speaker, up.speaker_source, up.cands); paintTranslation(row, up.translation); }
     }
     if (sessionId === S.archive.id) {
       const arch = S.archive.segments.find((s) => s.id === up.id);
       if (arch) Object.assign(arch, up);
       const row = $("#archTranscript").querySelector(`.seg[data-id="${up.id}"]`);
-      if (row) paintSpeaker(row, up.speaker, up.speaker_source, up.cands);
+      if (row) { paintSpeaker(row, up.speaker, up.speaker_source, up.cands); paintTranslation(row, up.translation); }
     }
   });
+  renderMini();
+}
+
+// 외국어 문장 아래 한국어 번역 (app/translate.py 가 뒤따라 채웁니다)
+function paintTranslation(row, text) {
+  const el = row.querySelector(".tr");
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("hidden", !text);
 }
 
 /* ───────────────── 화자 구분 스위치 (얼굴 / 목소리 / 맥락) ─────────────────
@@ -388,6 +397,7 @@ function segmentNode(seg, sessionId) {
     <div class="body">
       <div class="sp"></div>
       <div class="tx"${fixed}>${highlightHtml(seg.text)}</div>
+      <div class="tr${seg.translation ? "" : " hidden"}">${escapeHtml(seg.translation || "")}</div>
     </div>
     <div class="aside">
       <div class="t">${hms(seg.start)}</div>
@@ -751,8 +761,13 @@ document.addEventListener("keydown", (e) => {
 // (볼륨을 0으로 하거나 음소거해도 받아 적습니다. 장치 칸은 마이크일 때만)
 function updateSourceFields() {
   const src = $("#source").value;
+  const mac = document.body.classList.contains("mac");
   $("#filePick").classList.toggle("hidden", src !== "file");
-  $("#deviceField").classList.toggle("hidden", src !== "microphone");
+  $("#deviceField").classList.toggle("hidden", src !== "microphone" && !(mac && src === "loopback"));
+  if (mac && src === "loopback") {
+    $("#sourceHint").textContent = "줌·구글 미트처럼 컴퓨터에서 나는 소리와 내 마이크를 함께 받아씁니다. 스피커로 들으면 상대 목소리가 두 번 들어가니 이어폰을 쓰세요.";
+    return;
+  }
   $("#sourceHint").textContent = {loopback:"PC에서 재생되는 모든 소리를 받아씁니다. 중계 탭의 소리는 켜 두세요.",microphone:"사용할 마이크를 선택하세요. 주변의 대화도 함께 녹음됩니다.",file:"음성·영상 파일 또는 직접 재생 가능한 영상 주소 중 하나를 입력하세요."}[src];
 }
 $("#source").addEventListener("change", () => { updateSourceFields(); loadDevices(); });
@@ -784,7 +799,8 @@ function renderMini() {
   const lines = (S.segments || []).slice(-3);
   $("#miniTitle").textContent = $("#title").value.trim() || "말결";
   $("#miniLines").innerHTML = lines.length
-    ? lines.map((s) => `<p><b>${escapeHtml(s.speaker || "")}</b> ${escapeHtml(s.text || "")}</p>`).join("")
+    ? lines.map((s) => `<p><b>${escapeHtml(s.speaker || "")}</b> ${escapeHtml(s.translation || s.text || "")}`
+        + (s.translation ? `<small class="orig">${escapeHtml(s.text || "")}</small>` : "") + "</p>").join("")
     : `<p class="note">${S.running ? "말이 들리면 여기에 자막이 나옵니다." : "받아쓰기를 시작하면 여기에 자막이 나옵니다."}</p>`;
   const now = S.running ? (S.partialText || "") : "";
   $("#miniPartial").textContent = now.length > 48 ? "…" + now.slice(-48) : now;
@@ -819,7 +835,8 @@ $("#fileInput").addEventListener("change", () => {
 });
 
 async function loadDevices() {
-  const kind = $("#source").value;
+  // 맥 '회의 소리'는 컴퓨터 소리와 함께 쓸 마이크를 고릅니다
+  const kind = $("#source").value === "loopback" && document.body.classList.contains("mac") ? "microphone" : $("#source").value;
   if (kind === "file") return;
   try {
     const { devices } = await api("/api/devices");
@@ -867,7 +884,7 @@ $("#startBtn").addEventListener("click", async () => {
       return toast("파일을 고르거나 주소를 넣으세요", true);
     }
   } else {
-    if (body.source === "microphone" && !$("#device").value) { toast("사용할 마이크가 없습니다. 연결 상태를 확인해 주세요.",true); return; }
+    if (!$("#deviceField").classList.contains("hidden") && !$("#device").value) { toast("사용할 마이크가 없습니다. 연결 상태를 확인해 주세요.",true); return; }
     body.device_index = parseInt($("#device").value, 10);
   }
   starting = true;
@@ -2013,11 +2030,10 @@ function applyPlatform(platform) {
   document.querySelectorAll(".shortcut-list kbd").forEach((k) => { if (k.textContent === "Ctrl") k.textContent = "⌘"; });
   const hint = $("#externalPromptDialog").querySelector("p.hint");
   hint.textContent = hint.textContent.replace("Ctrl+C", "⌘C");
-  const src = $("#source");
-  const wasLoopback = src.value === "loopback";
-  src.querySelector('option[value="loopback"]')?.remove();
+  const loopback = $("#source").querySelector('option[value="loopback"]');
+  if (loopback) loopback.textContent = "회의 소리 (컴퓨터 + 내 마이크)";
   $("#setEngine").querySelector('option[value="whisper"]')?.remove();
-  if (wasLoopback) { src.value = "microphone"; src.dispatchEvent(new Event("change")); }
+  $("#source").dispatchEvent(new Event("change"));
 }
 
 function fillSettings(cfg) {
@@ -2033,6 +2049,8 @@ function fillSettings(cfg) {
   $("#setVaultFolder").value = cfg.vault?.folder || "";
   $("#setEngine").value = cfg.platform === "darwin" || a.engine === "auto" || a.engine === "soniox" ? "auto" : "whisper";
   $("#setSonioxKey").value = a.soniox_key || "";
+  $("#setTranslate").checked = !!cfg.translate?.enabled;
+  $("#setGeminiKey").value = cfg.translate?.gemini_key || "";
   paintWhisper(a.whisper_installed);
   // PC 위스퍼로 받아쓸 때만 쓰는 칸: 성능(미리보기 간격)·위스퍼 세부 설정
   const whisperOn = a.engine === "whisper" || a.engine === "faster-whisper" || !a.soniox_key;
@@ -2075,7 +2093,7 @@ async function loadMonitors(sel) {
 const SETTING_IDS = ["setPerf", "setWhisperModel", "setDeviceType", "setCompute", "setLang",
                      "setSilence", "setBeam", "setThreads", "setLowPrio", "setFace", "setMonitor",
                      "setFaceTh", "setVoice", "setVoiceTh", "setAutoEnroll", "setContext", "setCorrect", "setCorrectTh", "setProvider",
-                     "setKey", "setSumModel", "setElevenKey", "setEngine", "setSonioxKey", "setVaultOn", "setVaultFolder", "setSumModelSel"];
+                     "setKey", "setSumModel", "setElevenKey", "setEngine", "setSonioxKey", "setTranslate", "setGeminiKey", "setVaultOn", "setVaultFolder", "setSumModelSel"];
 
 function collectSettings() {
   const num = (id) => parseFloat($(id).value);
@@ -2104,6 +2122,7 @@ function collectSettings() {
       correction_enabled: $("#setCorrect").checked, correction_threshold: num("#setCorrectTh"),
     },
     vault: { enabled: $("#setVaultOn").checked, folder: $("#setVaultFolder").value.trim() },
+    translate: { enabled: $("#setTranslate").checked, gemini_key: $("#setGeminiKey").value },
     summary: {
       provider: $("#setProvider").value, model: currentSumModel(),
       api_key: $("#setKey").value,

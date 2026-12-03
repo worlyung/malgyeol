@@ -17,6 +17,12 @@ def hms(t: float, ms: bool = False) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}"
 
 
+def said(s: dict) -> str:
+    """문장 본문. 외국어 문장은 한국어 번역을 앞에, 원문을 괄호에 둡니다."""
+    tr = s.get("translation")
+    return f"{tr} (원문: {s['text']})" if tr else s["text"]
+
+
 def to_text(segments: Iterable[dict], title: str = "", timestamp: bool = True, speaker: bool = True) -> str:
     lines: list[str] = []
     if title:
@@ -27,7 +33,7 @@ def to_text(segments: Iterable[dict], title: str = "", timestamp: bool = True, s
             head.append(f"[{hms(s['start'])}]")
         if speaker:
             head.append(f"{s.get('speaker') or '화자 미상'}:")
-        lines.append(" ".join(head + [s["text"]]).strip())
+        lines.append(" ".join(head + [said(s)]).strip())
     return "\n".join(lines) + "\n"
 
 
@@ -55,14 +61,14 @@ def to_md(segments: Iterable[dict], title: str = "", timestamp: bool = True, spe
             head.append(f"[{hms(s['start'])}]")
         if speaker:
             head.append(f"{s.get('speaker') or '화자 미상'}:")
-        lines += [(f"**{' '.join(head)}** " if head else "") + s["text"], ""]
+        lines += [(f"**{' '.join(head)}** " if head else "") + said(s), ""]
     return "\n".join(lines)
 
 
 def to_srt(segments: Iterable[dict], speaker: bool = True) -> str:
     out = []
     for i, s in enumerate(segments, 1):
-        text = s["text"]
+        text = said(s)
         if speaker and s.get("speaker"):
             text = f"{s['speaker']}: {text}"
         out.append(f"{i}\n{hms(s['start'], True)} --> {hms(s['end'], True)}\n{text}\n")
@@ -124,7 +130,7 @@ def to_docx(segments: list[dict], title: str = "", timestamp: bool = True, speak
         if timestamp:
             run = p.add_run(f"[{hms(s['start'])}] ")
             run.font.size = Pt(8)
-        p.add_run(s["text"])
+        p.add_run(said(s))
 
     buf = io.BytesIO()
     doc.save(buf)
@@ -198,5 +204,5 @@ def share_text(title: str, info: dict, body: str) -> str:
 def plain_transcript(segments: list[dict]) -> str:
     """요약 모델에 넣을 본문 (시각 + 화자 + 발언)."""
     return "\n".join(
-        f"[{hms(s['start'])}] {s.get('speaker') or '화자 미상'}: {s['text']}" for s in segments
+        f"[{hms(s['start'])}] {s.get('speaker') or '화자 미상'}: {said(s)}" for s in segments
     )

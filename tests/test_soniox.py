@@ -66,6 +66,18 @@ class SonioxTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "키가 맞지 않습니다"):
             e.step()
 
+    def test_new_meeting_starts_at_zero(self):
+        e = SonioxEngine({}, key="k")
+        e._sent, e._offset = 14.0, 3.0                       # 앞 회의에서 보낸 소리
+        e.begin()
+
+        def connect():
+            e._ws = type("WS", (), {"send": lambda self, data: None})()
+
+        with patch.object(e, "_connect", side_effect=connect):
+            e.insert_audio(np.zeros(1600, np.float32))
+        self.assertEqual(e._offset, 0.0)
+
     def test_timeout_reconnects_instead_of_stopping(self):
         # 20초 무음(408)·한 연결 300분 한도 같은 오류는 멈추지 않고 다음 소리에서 다시 잇습니다
         e = SonioxEngine({}, key="k")

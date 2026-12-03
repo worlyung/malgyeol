@@ -21,7 +21,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import config, notify, paths, summarize
+from . import config, notify, paths, summarize, translate
 from .asr.base import Word
 from .asr.online import NativeStreamingASR, OnlineASR
 from .asr.vad import StreamingVAD
@@ -91,6 +91,7 @@ class Segment:
     checked: list[str] = field(default_factory=list)
     # 직접 지정할 때 함께 바꾼 것 ('지정 취소' 때 되돌림): 다른 문장들의 원래 화자, 새로 배운 성문
     undo: dict = field(default_factory=dict)
+    translation: str = ""               # 외국어 문장의 한국어 번역 (app/translate.py)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -664,7 +665,9 @@ class Session:
         # 말한 시간에 비해 글자가 지나치게 많으면 환각으로 보고 버린다
         # (사람의 한국어 발화는 초당 10자를 넘기 어렵다)
         span = max(0.4, words[-1].end - words[0].start)
-        if len(raw) / span > 14:
+        # 로마자는 한 음절이 여러 글자라 외국어 문장은 글자 수를 1/3로 칩니다
+        chars = len(raw) / 3 if translate.is_foreign(raw) else len(raw)
+        if chars / span > 14:
             log.info("환각으로 보이는 구간을 건너뜀: %.1fs / %d자", span, len(raw))
             return
         if _is_hallucination(raw):
@@ -725,6 +728,7 @@ class Session:
         if back:
             self._emit({"type": "segments_update", "segments": [s.as_dict() for s in back]})
         self._check_keywords(seg)
+        self._maybe_translate(seg)
         if smoothed:
             self._emit({"type": "segments_update", "segments": [smoothed.as_dict()]})
         if self.modes["context"]:
@@ -785,6 +789,41 @@ class Session:
         if emb is not None:
             self._last_emb = emb
         return emb
+
+    def _maybe_translate(self, seg: Segment) -> None:
+        """외국어 문장이면 한국어 번역을 뒤따라 붙입니다 (받아쓰기를 막지 않게 따로 돌림)."""
+        how = translate.mode(config.load())
+        if not translate.is_foreign(seg.text) or not how:
+            return
+        if how == "soniox" and not hasattr(self.engine, "translation_for"):
+            return                              # PC 위스퍼 등: Gemini 키가 있어야 번역합니다
+
+        def run() -> None:
+            if how == "soniox":
+                ko = self._wait_soniox_translation(seg)
+            else:
+                try:
+                    ko = translate.to_korean(seg.text)
+                except Exception as exc:  # noqa: BLE001
+                    self._emit({"type": "log", "message": f"번역하지 못했습니다: {summarize.friendly_error(exc)}"})
+                    return
+            if not ko or not self.store.update(seg.id, edited=False, translation=ko):
+                return
+            self.store.save()
+            self._emit({"type": "segments_update", "segments": [seg.as_dict()]})
+
+        threading.Thread(target=run, name="translate", daemon=True).start()
+
+    def _wait_soniox_translation(self, seg: Segment, wait: float = 4.0) -> str:
+        """Soniox 번역은 원문이 확정된 뒤 조금 늦게 옵니다. 문장 끝 말의 번역이 올 때까지 기다립니다."""
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            text, done = self.engine.translation_for(seg.start, seg.end)
+            if done:
+                time.sleep(0.3)                 # 같은 문장의 나머지 번역 조각
+                break
+            time.sleep(0.1)
+        return self.engine.translation_for(seg.start, seg.end)[0]
 
     def _check_keywords(self, seg: Segment) -> None:
         """관심 키워드가 나오면 화면과 Windows 알림으로 알립니다."""

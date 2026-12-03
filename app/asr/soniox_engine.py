@@ -57,6 +57,15 @@ def glossary_terms() -> list[str]:
         return []
 
 
+TRANSLATION = {"type": "one_way", "target_language": "ko"}
+
+
+def _soniox_translates() -> bool:
+    from .. import config, translate
+
+    return translate.mode(config.load()) == "soniox"
+
+
 class SonioxEngine(ASREngine):
     sep = ""
     name = "soniox"
@@ -82,6 +91,9 @@ class SonioxEngine(ASREngine):
         self._sent = 0.0           # 지금 연결로 보낸 소리 길이(초)
         self._last_send = 0.0      # 마지막으로 무언가(소리·신호)를 보낸 시각 (time.monotonic)
         self._reconnects: list[float] = []
+        # Soniox 번역 조각: (바로 앞 원문 말이 끝난 시각, 번역 글). 번역 조각에는 시각이 없어 이렇게 짝짓습니다
+        self._translations: list[tuple[float, str]] = []
+        self._last_orig_end = 0.0
 
     # ------------------------------------------------------------ 연결
     def _connect(self) -> None:
@@ -101,6 +113,8 @@ class SonioxEngine(ASREngine):
         terms = glossary_terms()
         if terms:
             start["context"] = {"terms": terms}
+        if _soniox_translates():
+            start["translation"] = TRANSLATION
         ws.send(json.dumps(start, ensure_ascii=False))
         self._ws = ws
         self._sent = 0.0
@@ -128,8 +142,14 @@ class SonioxEngine(ASREngine):
                         if text == "<fin>":
                             self._fin.set()
                             continue
+                        if tok.get("translation_status") == "translation":
+                            if tok.get("is_final"):
+                                self._translations.append((self._last_orig_end, text))
+                            continue
                         if text == "<end>" or "start_ms" not in tok:
                             continue
+                        if tok.get("is_final"):
+                            self._last_orig_end = offset + tok["end_ms"] / 1000
                         w = Word(offset + tok["start_ms"] / 1000, offset + tok["end_ms"] / 1000,
                                  text, float(tok.get("confidence", 1.0)))
                         (self._finals if tok.get("is_final") else partial).append(w)
@@ -170,8 +190,11 @@ class SonioxEngine(ASREngine):
         self._close()
         with self._lock:
             self._finals, self._partial = [], []
+            self._translations, self._last_orig_end = [], 0.0
         self._error = None
         self._offset = 0.0
+        self._sent = 0.0           # 앞 회의에서 보낸 시간이 다음 회의 시간에 더해지지 않게
+        self._reconnects = []
 
     def reset(self) -> None:
         """조용한 구간을 버릴 때도 불리지만, 서버 연결은 그대로 이어 갑니다."""
@@ -214,6 +237,12 @@ class SonioxEngine(ASREngine):
             if final:
                 self._partial = []
         return out
+
+    def translation_for(self, start: float, end: float) -> tuple[str, bool]:
+        """[start, end] 원문에 딸린 번역 글과, 문장 끝 말의 번역까지 왔는지."""
+        with self._lock:
+            got = [(t, s) for t, s in self._translations if start - 0.05 < t <= end + 0.05]
+        return "".join(s for _, s in got).strip(), any(t >= end - 0.05 for t, _ in got)
 
     def partial_words(self) -> list[Word]:
         with self._lock:
@@ -277,6 +306,8 @@ class SonioxEngine(ASREngine):
                 terms = glossary_terms()
                 if terms:
                     body["context"] = {"terms": terms}
+                if _soniox_translates():
+                    body["translation"] = TRANSLATION
                 tid = ok(c.post(f"{api}/transcriptions", headers=h, json=body))["id"]
                 while True:
                     st = ok(c.get(f"{api}/transcriptions/{tid}", headers=h))
@@ -292,7 +323,16 @@ class SonioxEngine(ASREngine):
                         c.delete(url, headers=h)
                     except Exception:  # noqa: BLE001
                         log.warning("Soniox 서버의 사본을 지우지 못했습니다: %s", url)
-        tokens = [t for t in tokens if "start_ms" in t and t.get("text") not in ("<end>", "<fin>")]
+        pieces, last_end = [], 0.0
+        for t in tokens:                    # 번역 조각은 바로 앞 원문 말에 짝짓습니다 (실시간과 같은 방식)
+            if t.get("translation_status") == "translation":
+                pieces.append((last_end, t.get("text", "")))
+            elif "end_ms" in t:
+                last_end = t["end_ms"] / 1000
+        with self._lock:
+            self._translations = pieces
+        tokens = [t for t in tokens if "start_ms" in t and t.get("text") not in ("<end>", "<fin>")
+                  and t.get("translation_status") != "translation"]
         words = [Word(t["start_ms"] / 1000, t["end_ms"] / 1000, t["text"], float(t.get("confidence", 1.0)))
                  for t in tokens]
         return words, [str(t.get("speaker") or "") for t in tokens]

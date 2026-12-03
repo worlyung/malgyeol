@@ -14,6 +14,7 @@ data/**/sessions/
 data/**/uploads/
 data/**/webview/
 data/**/bin/
+/bin/
 *.log
 
 # 개인정보 — 절대 올리지 마세요

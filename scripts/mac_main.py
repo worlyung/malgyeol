@@ -38,7 +38,13 @@ def selftest() -> int:
     for path in ("/", "/static/app.js", "/api/state", "/api/devices"):
         httpx.get(base + path, timeout=30, trust_env=False).raise_for_status()
     cfg = httpx.get(base + "/api/settings", timeout=60, trust_env=False).json()
-    assert cfg["platform"] == "darwin" and cfg["audio"]["source"] == "microphone", cfg["audio"]
+    assert cfg["platform"] == "darwin" and cfg["audio"]["source"] == "loopback", cfg["audio"]
+    import subprocess
+
+    from app.audio import mac_sound
+
+    out = subprocess.run([str(mac_sound.HELPER), "--check"], capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() == "ok", ("컴퓨터 소리 도우미", out)
     r = httpx.post(base + "/api/whisper/install", timeout=30, trust_env=False)
     assert r.status_code == 400, r.status_code
     print(f"SELFTEST OK {version.VERSION}", flush=True)
