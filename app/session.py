@@ -792,21 +792,38 @@ class Session:
 
     def _maybe_translate(self, seg: Segment) -> None:
         """외국어 문장이면 한국어 번역을 뒤따라 붙입니다 (받아쓰기를 막지 않게 따로 돌림)."""
-        if not translate.is_foreign(seg.text) or not translate.ready(config.load()):
+        how = translate.mode(config.load())
+        if not translate.is_foreign(seg.text) or not how:
             return
+        if how == "soniox" and not hasattr(self.engine, "translation_for"):
+            return                              # PC 위스퍼 등: Gemini 키가 있어야 번역합니다
 
         def run() -> None:
-            try:
-                ko = translate.to_korean(seg.text)
-            except Exception as exc:  # noqa: BLE001
-                self._emit({"type": "log", "message": f"번역하지 못했습니다: {summarize.friendly_error(exc)}"})
-                return
+            if how == "soniox":
+                ko = self._wait_soniox_translation(seg)
+            else:
+                try:
+                    ko = translate.to_korean(seg.text)
+                except Exception as exc:  # noqa: BLE001
+                    self._emit({"type": "log", "message": f"번역하지 못했습니다: {summarize.friendly_error(exc)}"})
+                    return
             if not ko or not self.store.update(seg.id, edited=False, translation=ko):
                 return
             self.store.save()
             self._emit({"type": "segments_update", "segments": [seg.as_dict()]})
 
         threading.Thread(target=run, name="translate", daemon=True).start()
+
+    def _wait_soniox_translation(self, seg: Segment, wait: float = 4.0) -> str:
+        """Soniox 번역은 원문이 확정된 뒤 조금 늦게 옵니다. 문장 끝 말의 번역이 올 때까지 기다립니다."""
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            text, done = self.engine.translation_for(seg.start, seg.end)
+            if done:
+                time.sleep(0.3)                 # 같은 문장의 나머지 번역 조각
+                break
+            time.sleep(0.1)
+        return self.engine.translation_for(seg.start, seg.end)[0]
 
     def _check_keywords(self, seg: Segment) -> None:
         """관심 키워드가 나오면 화면과 Windows 알림으로 알립니다."""

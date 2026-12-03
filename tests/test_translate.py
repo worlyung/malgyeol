@@ -36,13 +36,13 @@ class TranslateTests(unittest.TestCase):
         shown = config.public()["translate"]
         self.assertEqual((shown["enabled"], shown["gemini_key"][-4:]), (True, "1234"))
         self.assertNotIn("secret", shown["gemini_key"])
-        self.assertTrue(translate.ready(config.load()))
+        self.assertEqual(translate.mode(config.load()), "gemini")
         config.save({"translate": {"enabled": False}})
-        self.assertFalse(translate.ready(config.load()))
+        self.assertEqual(translate.mode(config.load()), "")
 
     def test_summary_gemini_key_is_used_when_no_own_key(self):
         config.save({"translate": {"enabled": True}})
-        self.assertFalse(translate.ready(config.load()))
+        self.assertEqual(translate.mode(config.load()), "soniox")      # 키가 없으면 Soniox 자체 번역
         config.save({"summary": {"provider": "gemini", "api_key": "AIza-sum"}})
         self.assertEqual(translate.key(), "AIza-sum")
 
@@ -64,6 +64,40 @@ class TranslateTests(unittest.TestCase):
         self.assertEqual(events[0]["segments"][0]["translation"], "아주 좋습니다.")
         self.assertEqual((vi.translation, vi.edited, ko.translation), ("아주 좋습니다.", False, ""))
         self.assertIn('"translation": "아주 좋습니다."', (self.root / "transcript.json").read_text("utf-8"))
+
+    def test_soniox_translation_pieces_follow_their_sentence(self):
+        from app.asr import soniox_engine
+
+        config.save({"translate": {"enabled": True}})
+        eng = soniox_engine.SonioxEngine({}, key="k")
+        sent = []
+
+        class WS:
+            def send(self, m):
+                sent.append(m)
+
+            def __iter__(self):
+                tok = lambda text, s, e: {"text": text, "start_ms": s, "end_ms": e, "is_final": True,  # noqa: E731
+                                          "translation_status": "original"}
+                tr = lambda text: {"text": text, "is_final": True, "translation_status": "translation"}  # noqa: E731
+                yield '{"tokens": [%s]}' % ",".join(__import__("json").dumps(t) for t in (
+                    tok("Rất", 1000, 1300), tok(" tốt.", 1300, 1600), tr("아주"), tr(" 좋습니다."),
+                    tok(" Ký", 2000, 2300), tok(" MOU.", 2300, 2800)))
+                yield '{"tokens": [{"text": "양해각서 체결.", "is_final": true, "translation_status": "translation"}]}'
+
+        with patch("websockets.sync.client.connect", return_value=WS()):
+            eng._connect()
+            eng._reader.join(2)
+        self.assertIn('"target_language": "ko"', sent[0])
+        self.assertEqual(eng.translation_for(1.0, 1.6), ("아주 좋습니다.", True))
+        self.assertEqual(eng.translation_for(2.0, 2.8), ("양해각서 체결.", True))
+        self.assertEqual(eng.translation_for(3.0, 4.0), ("", False))
+        self.assertEqual([w.text for w in eng.step()], ["Rất", " tốt.", " Ký", " MOU."])   # 번역은 받아쓰기에 안 섞임
+        config.save({"translate": {"enabled": True, "gemini_key": "g"}})
+        sent.clear()
+        with patch("websockets.sync.client.connect", return_value=WS()):
+            eng._connect()
+        self.assertNotIn("translation", sent[0])               # Gemini 키가 있으면 Soniox 번역은 안 씀
 
     def test_minutes_show_korean_first_with_original(self):
         segs = [{"start": 0, "end": 2, "speaker": "응우옌", "text": "Rất tốt.", "translation": "아주 좋습니다."},

@@ -432,11 +432,12 @@
         <div class="card-head"><b>외국어 번역</b></div>
         <div class="hint">
           외국어(영어·베트남어 등)로 말한 문장 아래에 한국어 번역을 붙입니다. 자막 창과 회의록에도 함께 나옵니다.
-          받아쓴 글이 Gemini 서버로 전송되니 상담처럼 밖으로 나가면 안 되는 회의에는 끄세요.
+          기본은 Soniox가 번역합니다. Gemini 키를 넣으면 Gemini가 더 정확하게 번역합니다(받아쓴 글이 Gemini 서버로 갑니다).
+          켜고 끈 것은 다음 회의부터 적용됩니다.
         </div>
         <div class="form">
           <label class="check"><input id="setTranslate" type="checkbox"> 외국어 문장을 한국어로 번역</label>
-          <label>Gemini API 키<input id="setGeminiKey" type="password" placeholder="aistudio.google.com 에서 발급" autocomplete="off"></label>
+          <label>Gemini API 키 (선택 · 더 정확하게)<input id="setGeminiKey" type="password" placeholder="비워 두면 Soniox가 번역" autocomplete="off"></label>
         </div>
       </section>
 

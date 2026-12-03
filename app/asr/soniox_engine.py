@@ -82,6 +82,9 @@ class SonioxEngine(ASREngine):
         self._sent = 0.0           # 지금 연결로 보낸 소리 길이(초)
         self._last_send = 0.0      # 마지막으로 무언가(소리·신호)를 보낸 시각 (time.monotonic)
         self._reconnects: list[float] = []
+        # Soniox 번역 조각: (바로 앞 원문 말이 끝난 시각, 번역 글). 번역 조각에는 시각이 없어 이렇게 짝짓습니다
+        self._translations: list[tuple[float, str]] = []
+        self._last_orig_end = 0.0
 
     # ------------------------------------------------------------ 연결
     def _connect(self) -> None:
@@ -101,6 +104,10 @@ class SonioxEngine(ASREngine):
         terms = glossary_terms()
         if terms:
             start["context"] = {"terms": terms}
+        from .. import config, translate
+
+        if translate.mode(config.load()) == "soniox":
+            start["translation"] = {"type": "one_way", "target_language": "ko"}
         ws.send(json.dumps(start, ensure_ascii=False))
         self._ws = ws
         self._sent = 0.0
@@ -128,8 +135,14 @@ class SonioxEngine(ASREngine):
                         if text == "<fin>":
                             self._fin.set()
                             continue
+                        if tok.get("translation_status") == "translation":
+                            if tok.get("is_final"):
+                                self._translations.append((self._last_orig_end, text))
+                            continue
                         if text == "<end>" or "start_ms" not in tok:
                             continue
+                        if tok.get("is_final"):
+                            self._last_orig_end = offset + tok["end_ms"] / 1000
                         w = Word(offset + tok["start_ms"] / 1000, offset + tok["end_ms"] / 1000,
                                  text, float(tok.get("confidence", 1.0)))
                         (self._finals if tok.get("is_final") else partial).append(w)
@@ -170,6 +183,7 @@ class SonioxEngine(ASREngine):
         self._close()
         with self._lock:
             self._finals, self._partial = [], []
+            self._translations, self._last_orig_end = [], 0.0
         self._error = None
         self._offset = 0.0
         self._sent = 0.0           # 앞 회의에서 보낸 시간이 다음 회의 시간에 더해지지 않게
@@ -216,6 +230,12 @@ class SonioxEngine(ASREngine):
             if final:
                 self._partial = []
         return out
+
+    def translation_for(self, start: float, end: float) -> tuple[str, bool]:
+        """[start, end] 원문에 딸린 번역 글과, 문장 끝 말의 번역까지 왔는지."""
+        with self._lock:
+            got = [(t, s) for t, s in self._translations if start - 0.05 < t <= end + 0.05]
+        return "".join(s for _, s in got).strip(), any(t >= end - 0.05 for t, _ in got)
 
     def partial_words(self) -> list[Word]:
         with self._lock:
