@@ -82,7 +82,12 @@ function paintEmptyTranscript(container) {
       : selected
         ? "받아쓰기 상태를 확인하거나 다른 회의를 선택해 주세요."
         : "왼쪽에서 회의를 고르면 녹취록과 요약을 볼 수 있습니다.<br>문장을 눌러 녹음을 들으며 검수하세요.";
-  container.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg></span><b>${title}</b><p>${detail}</p><span class="empty-foot">${live ? "받아쓴 기록은 이 컴퓨터에 저장됩니다" : "회의 기록 · 녹음 · AI 요약을 한곳에서"}</span></div>`;
+  // 처음 쓰는 분도 헤매지 않게, 기다리는 동안엔 큰 시작 단추 하나를 가운데에 둡니다 (Lucian UX/UI #440, MIT)
+  const start = live && !running
+    ? `<button type="button" class="primary empty-start">받아쓰기 시작</button>`
+    : "";
+  container.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg></span><b>${title}</b><p>${detail}</p>${start}<span class="empty-foot">${live ? "받아쓴 기록은 이 컴퓨터에 저장됩니다" : "회의 기록 · 녹음 · AI 요약을 한곳에서"}</span></div>`;
+  container.querySelector(".empty-start")?.addEventListener("click", () => document.getElementById("startBtn").click());
 }
 
 function paintWorkspaceState() {
