@@ -412,7 +412,7 @@ function segmentNode(seg, sessionId) {
 
   el.addEventListener("click", (ev) => {
     if (ev.target.closest(".tools")) return;
-    if (ev.target.isContentEditable) return;
+    if (ev.target.isContentEditable || ev.target.closest(".word-edit")) return;
     // 화자 이름·머리글자를 누르면 화자 바꾸기 (나머지 자리는 그 위치의 녹음 재생)
     if (ev.target.closest(".sp, .av")) return changeSpeaker(el, seg, sessionId);
     playSegment(sessionId || S.sessionId, seg, el);
@@ -489,10 +489,45 @@ function playSegment(sessionId, seg, el) {
   playFrom(seg.start);
 }
 
-async function startEdit(el, seg, sessionId) {
+// 수정: 문장이 단어 칸으로 바뀌어 틀린 단어만 골라 고칩니다 (Lucian UX/UI #145 방식, MIT)
+// Enter·칸 밖 누르기=저장, Esc=취소. 칸을 비우면 그 단어는 빠집니다.
+function startEdit(el, seg, sessionId) {
   const tx = el.querySelector(".tx");
-  const text = await uiDialog({title:"문장 수정",message:`${hms(seg.start)} · ${seg.speaker || "화자 미상"}`,value:seg.text,multiline:true,confirmLabel:"수정 저장"});
-  if (text == null || text === seg.text) return;
+  if (tx.classList.contains("word-edit")) return;
+  tx.classList.add("word-edit");
+  tx.innerHTML = "";
+  const inputs = seg.text.split(/\s+/).filter(Boolean).map((w) => {
+    const i = document.createElement("input");
+    i.value = w;
+    // 칸 폭을 글자 수에 맞춥니다 (한글 한 자 ≈ 1em; 영문은 조금 넉넉해짐)
+    const fit = () => { i.style.width = Math.max(1.5, [...i.value].length + 0.6) + "em"; };
+    fit();
+    i.setAttribute("aria-label", "단어 고치기");
+    i.oninput = fit;
+    tx.appendChild(i);
+    return i;
+  });
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    tx.classList.remove("word-edit");
+    const text = inputs.map((i) => i.value.trim()).filter(Boolean).join(" ");
+    tx.innerHTML = highlightHtml(seg.text);
+    if (save && text && text !== seg.text) saveText(el, seg, sessionId, text);
+  };
+  tx.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;                 // 한글 조합 중 Enter는 글자 확정용이라 저장하지 않습니다
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  tx.addEventListener("focusout", (e) => { if (!tx.contains(e.relatedTarget)) finish(true); });
+  inputs[0]?.focus();
+  inputs[0]?.select();
+}
+
+async function saveText(el, seg, sessionId, text) {
+  const tx = el.querySelector(".tx");
   try {
     await api(`/api/sessions/${sessionId || S.sessionId}/segments/${seg.id}`, {method:"PATCH",body:{text}});
     seg.text = text;
@@ -852,9 +887,27 @@ async function loadDevices() {
   } catch (e) { toast(e.message, true); }
 }
 
+// 맥이 '화면 및 시스템 오디오 녹음' 권한 창을 갑자기 띄우기 전에, 왜 묻는지와 할 일을 먼저 알려 줍니다.
+// 처음 한 번만 보여 줍니다. (Lucian UX/UI #290 방식, MIT)
+async function macPermissionIntro() {
+  try { if (localStorage.getItem("mg_mac_perm_intro") === "1") return true; } catch (e) { return true; }
+  const ok = await uiDialog({
+    title: "컴퓨터 소리를 받으려면 권한이 필요해요",
+    message: "줌·구글 미트에서 상대방 목소리를 받아쓰려면, 맥이 '화면 및 시스템 오디오 녹음' 권한을 물어봅니다. "
+           + "화면은 녹화하지 않고 소리만 받습니다.\n\n"
+           + "1. 곧 뜨는 창에서 '시스템 설정 열기'를 누르세요.\n"
+           + "2. 목록에서 말결을 찾아 켜세요.\n"
+           + "3. 말결을 완전히 닫았다가 다시 열고, 받아쓰기를 다시 시작하세요.",
+    confirmLabel: "알겠어요, 계속",
+  });
+  if (ok) try { localStorage.setItem("mg_mac_perm_intro", "1"); } catch (e) { /* 저장 불가 */ }
+  return !!ok;
+}
+
 $("#startBtn").addEventListener("click", async () => {
   if (S.running || S.uploading) return;
   const body = { title: $("#title").value, source: $("#source").value };
+  if (body.source === "loopback" && document.body.classList.contains("mac") && !(await macPermissionIntro())) return;
   liveTitleSent = body.title.trim();
   $("#startBtn").disabled = true;
   let starting = false;
@@ -1814,7 +1867,7 @@ function paintSummaryJob() {
   const sec = Math.floor((Date.now() - job.started) / 1000);
   $("#summaryStatus").textContent = `${job.message} · ${hms(sec)}`;
   const box = $("#summaryBox");
-  box.classList.remove("hidden");               // 요약하는 동안은 접혀 있어도 펼쳐 보여 줍니다
+  box.classList.remove("hidden", "folded");     // 요약하는 동안은 접혀 있어도 펼쳐 보여 줍니다
   $("#summaryBar").classList.remove("hidden");
   $("#summaryFold").textContent = "접기";
   if (job.text) {
@@ -1855,12 +1908,17 @@ function summaryFoldedPref() {
   try { return localStorage.getItem("lt_summary_folded") !== "0"; } catch (e) { return true; }
 }
 function setSummaryFolded(folded) {
-  $("#summaryBox").classList.toggle("hidden", folded);
+  // 접어도 숨기지 않고 앞 세 줄은 보여 줍니다 (Lucian UX/UI #235 방식, MIT)
+  $("#summaryBox").classList.remove("hidden");
+  $("#summaryBox").classList.toggle("folded", folded);
   $("#summaryFold").textContent = folded ? "펼치기" : "접기";
   $("#summaryFold").setAttribute("aria-expanded", String(!folded));
 }
+$("#summaryBox").addEventListener("click", () => {
+  if ($("#summaryBox").classList.contains("folded")) $("#summaryFold").click();
+});
 $("#summaryFold").addEventListener("click", () => {
-  const folded = !$("#summaryBox").classList.contains("hidden");
+  const folded = !$("#summaryBox").classList.contains("folded");
   setSummaryFolded(folded);
   try { localStorage.setItem("lt_summary_folded", folded ? "1" : "0"); } catch (e) { /* 저장 불가 */ }
 });
