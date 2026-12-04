@@ -1357,6 +1357,8 @@ async def api_add_material(files: list[UploadFile] = File(...)) -> dict:
             raise HTTPException(400, f"{f.filename}: {exc}") from exc
     material = "\n\n".join(t for t in texts if t.strip())
     ask_mod.MATERIALS.extend(p for p in named if p[1].strip())     # 말결아가 원문에서 찾을 수 있게
+    if state.session and state.session.state == "running":
+        ask_mod.save_materials(state.session.dir)
     if not material.strip():
         raise HTTPException(400, "자료에서 글자를 찾지 못했습니다. (스캔한 PDF는 글자가 없어 읽지 못합니다)")
     cfg = config.load()["summary"]
@@ -1371,6 +1373,22 @@ async def api_add_material(files: list[UploadFile] = File(...)) -> dict:
         if t not in state.material_terms:
             state.material_terms.append(t)
     return {"added": terms, "terms": state.material_terms}
+
+
+@app.post("/api/ask")
+async def api_ask(payload: dict = Body(...)) -> dict:
+    """채팅으로 말결이에게 묻기. 답은 말로 부를 때와 같은 ask_card 로 갑니다."""
+    question = str(payload.get("question") or "").strip()[:500]
+    if not question:
+        raise HTTPException(400, "물어볼 내용을 적어 주세요.")
+    sess = state.session if (state.session and state.session.state == "running") else None
+    segments = sess.store.as_list() if sess else []
+    sid = sess.id if sess else ""
+    card = {"id": f"chat-{int(time.time() * 1000)}", "chat": True,
+            "at": segments[-1]["end"] if segments else 0}
+    ask_mod.start(card, question, segments, set(), sid,
+                  lambda c: state.publish({"type": "ask_card", "card": c, "session_id": sid}))
+    return {"id": card["id"]}
 
 
 @app.delete("/api/material")

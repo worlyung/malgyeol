@@ -2614,14 +2614,17 @@ function onKeyword(e) {
 const ASK_ORIGIN = { meeting: "이 회의", material: "회의 자료", past: "지난 회의", vault: "볼트", web: "인터넷" };
 const ASK_BADGE = { working: "찾는 중…", unsure: "확인 필요", error: "찾지 못함" };
 
-function onAskCard(c, sessionId) {
+function onAskCard(c, sessionId, replay = false) {
   let el = document.getElementById("ask-" + c.id);
   if (!el) {
     el = document.createElement("article");
     el.id = "ask-" + c.id;
-    $("#askCards").prepend(el);
-    document.querySelector('[data-tool="ask"]').click();       // 답이 나오는 칸을 바로 보여 줍니다
-    toast("말결아: 찾아보는 중입니다");
+    if (c.chat) $("#buddyLog").append(el);
+    else {
+      $("#askCards").prepend(el);
+      document.querySelector('[data-tool="ask"]').click();     // 답이 나오는 칸을 바로 보여 줍니다
+      toast("말결아: 찾아보는 중입니다");
+    }
   }
   el.className = "ask-card " + c.status;
   const badge = ASK_BADGE[c.status];
@@ -2639,8 +2642,102 @@ function onAskCard(c, sessionId) {
     if (s.quote) { const q = document.createElement("q"); q.textContent = s.quote; li.append(q); }
     el.querySelector(".ask-src").append(li);
   });
+  if (c.chat) {
+    el.querySelector(".ask-q .t").remove();                   // 채팅은 회의 시각 대신 대화 순서로
+    $("#buddyLog").scrollTop = $("#buddyLog").scrollHeight;
+  }
   $("#askCount").textContent = $("#askCards").children.length || "";
+  $("#buddyBtn").classList.toggle("thinking", !!document.querySelector(".ask-card.working"));
+  if (c.status === "working" || replay) return;
+  if (c.chat) {
+    const i = buddyHist.findIndex((h) => h.card && h.card.id === c.id);
+    if (i >= 0) buddyHist[i] = { card: c, sid: sessionId }; else buddyHist.push({ card: c, sid: sessionId });
+    saveBuddyHist();
+  }
+  const b = $("#buddyBtn");                                   // 답이 왔다: 콩 튀고 "!"
+  b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+  clearTimeout(b._pop); b._pop = setTimeout(() => b.classList.remove("pop"), 1600);
 }
+
+function toggleBuddy(open) {
+  $("#buddyChat").classList.toggle("hidden", !open);
+  $("#buddyBtn").setAttribute("aria-expanded", String(open));
+  if (open) $("#buddyInput").focus();
+}
+/* 말결이: 끌어서 옮기기(자리 기억)·대화 기억 */
+const BUDDY_POS = "malgyeol.buddy.pos", BUDDY_LOG = "malgyeol.buddy.log";
+let buddyHist = [];
+try { buddyHist = JSON.parse(localStorage.getItem(BUDDY_LOG) || "[]"); } catch { buddyHist = []; }
+function saveBuddyHist() {
+  buddyHist = buddyHist.slice(-60);
+  try { localStorage.setItem(BUDDY_LOG, JSON.stringify(buddyHist)); } catch { /* 저장 공간이 꽉 차도 채팅은 계속 */ }
+}
+function addBuddyMe(q) {
+  const me = document.createElement("p");
+  me.className = "buddy-me";
+  me.textContent = q;
+  $("#buddyLog").append(me);
+  $("#buddyLog").scrollTop = $("#buddyLog").scrollHeight;
+}
+function placeBuddy(p) {
+  const box = $(".buddy");
+  if (!p) { box.removeAttribute("style"); box.classList.remove("below", "left"); return; }
+  const x = Math.min(Math.max(p.x, 8), innerWidth - 80), y = Math.min(Math.max(p.y, 8), innerHeight - 80);
+  Object.assign(box.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+  box.classList.toggle("below", y < innerHeight / 2);         // 위쪽에 있으면 채팅 창을 아래로
+  box.classList.toggle("left", x < innerWidth / 2);           // 왼쪽에 있으면 왼쪽 맞춤
+}
+function savedBuddyPos() { try { return JSON.parse(localStorage.getItem(BUDDY_POS)); } catch { return null; } }
+placeBuddy(savedBuddyPos());
+addEventListener("resize", () => placeBuddy(savedBuddyPos()));
+let buddyDrag = null, buddyDragged = false;
+$("#buddyBtn").addEventListener("pointerdown", (e) => {
+  const r = $(".buddy").getBoundingClientRect();
+  buddyDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top, sx: e.clientX, sy: e.clientY };
+  buddyDragged = false;
+  $("#buddyBtn").setPointerCapture(e.pointerId);
+});
+$("#buddyBtn").addEventListener("pointermove", (e) => {
+  if (!buddyDrag) return;
+  if (!buddyDragged && Math.hypot(e.clientX - buddyDrag.sx, e.clientY - buddyDrag.sy) < 6) return;
+  buddyDragged = true;
+  placeBuddy({ x: e.clientX - buddyDrag.dx, y: e.clientY - buddyDrag.dy });
+});
+$("#buddyBtn").addEventListener("pointerup", () => {
+  if (buddyDragged) {
+    const s = $(".buddy").style;
+    localStorage.setItem(BUDDY_POS, JSON.stringify({ x: parseFloat(s.left), y: parseFloat(s.top) }));
+  }
+  buddyDrag = null;
+});
+$("#buddyBtn").addEventListener("dblclick", () => { localStorage.removeItem(BUDDY_POS); placeBuddy(null); });  // 두 번 누르면 제자리로
+$("#buddyBtn").addEventListener("click", () => {
+  if (buddyDragged) { buddyDragged = false; return; }          // 옮긴 것은 누른 것으로 치지 않음
+  toggleBuddy($("#buddyChat").classList.contains("hidden"));
+});
+$$(".buddy-chips button").forEach((b) => b.addEventListener("click", () => {
+  $("#buddyInput").value = b.textContent;
+  $("#buddyForm").requestSubmit();
+}));
+$("#buddyClear").addEventListener("click", () => {
+  buddyHist = []; saveBuddyHist();
+  $$("#buddyLog .buddy-me, #buddyLog .ask-card").forEach((el) => el.remove());
+  $("#buddyInput").focus();
+});
+buddyHist.forEach((h) => (h.me ? addBuddyMe(h.me) : onAskCard(h.card, h.sid, true)));
+$("#buddyClose").addEventListener("click", () => { toggleBuddy(false); $("#buddyBtn").focus(); });
+$("#buddyChat").addEventListener("keydown", (e) => { if (e.key === "Escape") { toggleBuddy(false); $("#buddyBtn").focus(); } });
+$("#buddyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("#buddyInput").value.trim();
+  if (!q) return;
+  $("#buddyInput").value = "";
+  addBuddyMe(q);
+  buddyHist.push({ me: q });
+  saveBuddyHist();
+  try { await api("/api/ask", { method: "POST", body: { question: q } }); }
+  catch (err) { toast("물어보지 못했습니다: " + err.message, true); }
+});
 
 async function openAskSource(s, sessionId) {
   let box = $("#transcript");

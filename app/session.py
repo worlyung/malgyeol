@@ -267,6 +267,7 @@ class Session:
     def start(self) -> None:
         acfg = self.cfg["asr"]
         ask.warm(self.cfg.get("ask") or {})
+        ask.save_materials(self.dir)
         if self.engine is None:
             from .asr import build_engine
 
@@ -838,21 +839,9 @@ class Session:
                 return
             self._ask_wait = None
             asked, ids = tail, {seg.id}
-        card = {"id": f"{self.id}-{seg.id}", "seg_id": seg.id, "at": seg.start, "asked": asked, "status": "working"}
-        self._emit({"type": "ask_card", "card": dict(card)})
-        segments = self.store.as_list()
-        context = "\n".join(f"{s['speaker']}: {s['text']}" for s in segments if s["id"] <= seg.id)
-        context = "\n".join(context.splitlines()[-ask.CONTEXT_SEGMENTS:])
-
-        def run() -> None:
-            try:
-                card.update(ask.run(asked, context, segments, ids, self.id))
-            except Exception as exc:  # noqa: BLE001
-                log.warning("말결아 실패: %s", exc)
-                card.update(status="error", answer=f"찾지 못했습니다: {summarize.friendly_error(exc)}", sources=[])
-            self._emit({"type": "ask_card", "card": dict(card)})
-
-        threading.Thread(target=run, name="ask", daemon=True).start()
+        card = {"id": f"{self.id}-{seg.id}", "seg_id": seg.id, "at": seg.start}
+        ask.start(card, asked, self.store.as_list(), ids, self.id,
+                  lambda c: self._emit({"type": "ask_card", "card": c}))
 
     def _wait_soniox_translation(self, seg: Segment, wait: float = 4.0) -> str:
         """Soniox 번역은 원문이 확정된 뒤 조금 늦게 옵니다. 문장 끝 말의 번역이 올 때까지 기다립니다."""

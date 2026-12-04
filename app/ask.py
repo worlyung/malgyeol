@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from . import config, paths, summarize, translate
 from .export import hms
+
+log = logging.getLogger(__name__)
 
 WAKE = re.compile(r"말\s*결\s*[아야]\s*[,.!?~]*\s*")
 WAIT_SEC = 10.0              # "말결아" 뒤가 짧으면 다음 문장까지 이만큼 기다려 붙입니다
@@ -105,6 +108,14 @@ def search_materials(keys: list[str]) -> list[dict]:
     return hits
 
 
+def save_materials(session_dir: Path) -> None:
+    """지금 넣어 둔 회의 자료를 그 회의 폴더에 함께 저장합니다 (다음 회의에서 '지난 자료'로 찾음)."""
+    if MATERIALS:
+        session_dir.mkdir(parents=True, exist_ok=True)
+        (session_dir / "materials.json").write_text(
+            json.dumps([{"name": n, "text": t} for n, t in MATERIALS], ensure_ascii=False), "utf-8")
+
+
 def search_past(keys: list[str], current_id: str) -> list[dict]:
     hits = []
     if not paths.SESSIONS_DIR.exists():
@@ -113,15 +124,28 @@ def search_past(keys: list[str], current_id: str) -> list[dict]:
     for d in dirs[:PAST_SESSIONS]:
         try:
             meta = json.loads((d / "meta.json").read_text("utf-8"))
-            segs = json.loads((d / "transcript.json").read_text("utf-8")).get("segments") or []
         except (OSError, ValueError):
             continue
+        try:                                    # 녹취가 없어도 그 회의의 자료는 찾습니다
+            segs = json.loads((d / "transcript.json").read_text("utf-8")).get("segments") or []
+        except (OSError, ValueError):
+            segs = []
         when = time.strftime("%Y-%m-%d", time.localtime(meta.get("created") or 0)) if meta.get("created") else ""
         title = meta.get("title") or "제목 없는 회의"
         for h in search_meeting(segs, keys, set()):
             seg = next((s for s in segs if s.get("id") == h["seg_id"]), {})
             h.update(origin="past", session_id=d.name, label=f"{title} ({when} {hms(seg.get('start', 0))})".replace("( ", "("))
             hits.append(h)
+        try:
+            mats = json.loads((d / "materials.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            mats = []
+        for m in mats:
+            for chunk in _chunks(m.get("text") or ""):
+                sc = _score(chunk, keys)
+                if sc:
+                    hits.append({"origin": "material", "score": sc, "text": chunk,
+                                 "label": f"{title} ({when}) 자료 · {m.get('name') or ''}".replace("( ", "(")})
     return hits
 
 
@@ -256,6 +280,25 @@ def run(asked: str, context: str, segments: list[dict], skip_ids: set[int], sess
     out = answer(question, pick(hits), web, llm)
     out["question"] = question
     return out
+
+
+def start(card: dict, asked: str, segments: list[dict], skip_ids: set[int], session_id: str, emit) -> None:
+    """카드를 '찾는 중'으로 먼저 보내고, 따로 돌려 답을 채워 다시 보냅니다. (말로 부를 때·채팅으로 물을 때 공용)"""
+    card.update(asked=asked, status="working")
+    emit(dict(card))
+    upto = card.get("seg_id")
+    lines = [f"{s.get('speaker')}: {s.get('text')}" for s in segments if upto is None or s.get("id", 0) <= upto]
+    context = "\n".join(lines[-CONTEXT_SEGMENTS:])
+
+    def go() -> None:
+        try:
+            card.update(run(asked, context, segments, skip_ids, session_id))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("말결아 실패: %s", exc)
+            card.update(status="error", answer=f"찾지 못했습니다: {summarize.friendly_error(exc)}", sources=[])
+        emit(dict(card))
+
+    threading.Thread(target=go, name="ask", daemon=True).start()
 
 
 def _selftest() -> None:

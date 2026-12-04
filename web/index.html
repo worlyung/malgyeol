@@ -230,6 +230,17 @@
 
     </aside>
   </div>
+  <div class="buddy">
+    <section id="buddyChat" class="buddy-chat hidden" aria-label="말결이에게 물어보기">
+      <div class="buddy-head"><b>말결이에게 물어보세요</b><span class="spacer"></span><button id="buddyClear" class="mini" type="button">지우기</button><button id="buddyClose" class="mini" type="button" aria-label="닫기">닫기</button></div>
+      <div id="buddyLog" class="buddy-log" aria-live="polite">
+        <p class="hint">회의 자료와 지난 회의, 볼트에서 찾아 출처와 함께 답해 드려요. 회의 중에는 “말결아” 하고 말로 불러도 돼요.</p>
+        <div class="buddy-chips"><button type="button" class="mini">지난 회의에서 정한 할 일이 뭐였지?</button><button type="button" class="mini">회의 자료에 나온 일정 알려 줘</button><button type="button" class="mini">아까 예산 얼마라고 했지?</button></div>
+      </div>
+      <form id="buddyForm" class="buddy-form"><input id="buddyInput" placeholder="예) 지난 회의에서 예산을 얼마라고 했지?" autocomplete="off" maxlength="500" aria-label="물어볼 내용"><button class="primary">묻기</button></form>
+    </section>
+    <button id="buddyBtn" class="buddy-btn" type="button" aria-expanded="false" aria-controls="buddyChat" title="끌어서 옮길 수 있어요"><svg viewBox="0 0 80 80" aria-hidden="true"><path class="buddy-arm l" d="M10 40q-6 2-5 8" fill="none" stroke="#24664b" stroke-width="3.5" stroke-linecap="round"/><path class="buddy-arm r" d="M70 40q6-4 7-10" fill="none" stroke="#24664b" stroke-width="3.5" stroke-linecap="round"/><path d="M22 14h36a12 12 0 0 1 12 12v22a12 12 0 0 1-12 12H40l-12 10v-10h-6a12 12 0 0 1-12-12V26a12 12 0 0 1 12-12Z" fill="#f7faf4" stroke="#24664b" stroke-width="3.5" stroke-linejoin="round"/><g class="buddy-eyes" fill="#24664b"><circle cx="31" cy="34" r="3.6"/><circle cx="49" cy="34" r="3.6"/></g><circle cx="24" cy="42" r="3.5" fill="#f2a7a0" opacity=".8"/><circle cx="56" cy="42" r="3.5" fill="#f2a7a0" opacity=".8"/><path d="M34 43q6 5 12 0" fill="none" stroke="#24664b" stroke-width="3" stroke-linecap="round"/></svg><span class="buddy-say dots" aria-hidden="true">…</span><span class="buddy-say bang" aria-hidden="true">!</span><span class="buddy-tip">말결이에게 물어보세요</span></button>
+  </div>
 </main>
 
 <!-- ───────────────────────── 용어집 ───────────────────────── -->
