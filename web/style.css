@@ -2947,3 +2947,20 @@ body.mac .whisper-only,
 body.mac #whisperDetail {
   display: none !important;
 }
+
+/* 말결아 답 카드 */
+.ask-cards { display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow: auto; }
+.ask-cards:empty { display: none; }
+.ask-card { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; }
+.ask-card.unsure, .ask-card.error { border-color: var(--warn); }
+.ask-q { display: flex; gap: 6px; align-items: baseline; }
+.ask-q .t { color: var(--dim); font-size: 11px; }
+.ask-q b { flex: 1; }
+.ask-badge { font-size: 11px; color: var(--warn); white-space: nowrap; }
+.ask-card.working .ask-badge { color: var(--dim); }
+.ask-a { margin: 6px 0 0; white-space: pre-line; line-height: 1.5; }
+.ask-a:empty, .ask-src:empty { display: none; }
+.ask-src { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
+.ask-src q { display: block; color: var(--dim); }
+.ask-link { padding: 0; border: 0; background: none; color: var(--primary); font-size: 11px; text-align: left; min-height: 0; }
+button.ask-link, a.ask-link { text-decoration: underline; cursor: pointer; }

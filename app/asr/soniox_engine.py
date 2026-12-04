@@ -47,7 +47,7 @@ def glossary_terms() -> list[str]:
     try:
         from ..glossary import Glossary
 
-        seen: dict[str, None] = {}
+        seen: dict[str, None] = {"말결아": None}    # 회의 중 부르는 말 (app/ask.py)
         for t in Glossary().terms:
             if t.text.strip():
                 seen.setdefault(t.text.strip(), None)
