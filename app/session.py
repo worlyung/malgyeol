@@ -21,7 +21,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import config, notify, paths, summarize, translate
+from . import ask, config, notify, paths, summarize, translate
 from .asr.base import Word
 from .asr.online import NativeStreamingASR, OnlineASR
 from .asr.vad import StreamingVAD
@@ -255,6 +255,7 @@ class Session:
         self._backfilling = False
         self._anon_map: dict[str, str] = {}
         self._ctx_lock = threading.RLock()
+        self._ask_wait: tuple[Segment, str, float] | None = None   # '말결아' 뒤 질문이 짧아 다음 문장을 기다리는 중
         self._seg_embs: dict[int, np.ndarray | None] = {}
         self.state = "idle"            # idle | running | stopping | finished | error
         self.error: str | None = None
@@ -265,6 +266,7 @@ class Session:
     # ------------------------------------------------------------------ 수명주기
     def start(self) -> None:
         acfg = self.cfg["asr"]
+        ask.warm(self.cfg.get("ask") or {})
         if self.engine is None:
             from .asr import build_engine
 
@@ -729,6 +731,7 @@ class Session:
             self._emit({"type": "segments_update", "segments": [s.as_dict() for s in back]})
         self._check_keywords(seg)
         self._maybe_translate(seg)
+        self._maybe_ask(seg)
         if smoothed:
             self._emit({"type": "segments_update", "segments": [smoothed.as_dict()]})
         if self.modes["context"]:
@@ -813,6 +816,43 @@ class Session:
             self._emit({"type": "segments_update", "segments": [seg.as_dict()]})
 
         threading.Thread(target=run, name="translate", daemon=True).start()
+
+    def _maybe_ask(self, seg: Segment) -> None:
+        """'말결아, …' 하고 부르면 자료를 찾아 답 카드를 보냅니다 (app/ask.py). 받아쓰기를 막지 않게 따로 돌림."""
+        if not (config.load().get("ask") or {}).get("enabled", True):
+            return
+        tail = ask.find_wake(seg.text)
+        wait = self._ask_wait
+        if tail is None:
+            if not wait:
+                return
+            self._ask_wait = None
+            first, asked, since = wait
+            if time.monotonic() - since > ask.WAIT_SEC:
+                return
+            asked, ids = f"{asked} {seg.text}".strip(), {first.id, seg.id}
+            seg = first
+        else:
+            if len(tail) < ask.MIN_QUESTION:        # "말결아" 하고 잠깐 쉬는 경우: 다음 문장을 붙여 묻습니다
+                self._ask_wait = (seg, tail, time.monotonic())
+                return
+            self._ask_wait = None
+            asked, ids = tail, {seg.id}
+        card = {"id": f"{self.id}-{seg.id}", "seg_id": seg.id, "at": seg.start, "asked": asked, "status": "working"}
+        self._emit({"type": "ask_card", "card": dict(card)})
+        segments = self.store.as_list()
+        context = "\n".join(f"{s['speaker']}: {s['text']}" for s in segments if s["id"] <= seg.id)
+        context = "\n".join(context.splitlines()[-ask.CONTEXT_SEGMENTS:])
+
+        def run() -> None:
+            try:
+                card.update(ask.run(asked, context, segments, ids, self.id))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("말결아 실패: %s", exc)
+                card.update(status="error", answer=f"찾지 못했습니다: {summarize.friendly_error(exc)}", sources=[])
+            self._emit({"type": "ask_card", "card": dict(card)})
+
+        threading.Thread(target=run, name="ask", daemon=True).start()
 
     def _wait_soniox_translation(self, seg: Segment, wait: float = 4.0) -> str:
         """Soniox 번역은 원문이 확정된 뒤 조금 늦게 옵니다. 문장 끝 말의 번역이 올 때까지 기다립니다."""

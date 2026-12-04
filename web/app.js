@@ -94,6 +94,9 @@ function handleEvent(e) {
     case "keyword":
       onKeyword(e);
       break;
+    case "ask_card":
+      onAskCard(e.card, e.session_id);
+      break;
     case "partial":
       if (e.text) window.orbPulse?.(.22);
       showPartial(e.text);
@@ -2109,6 +2112,10 @@ function fillSettings(cfg) {
   $("#setSonioxKey").value = a.soniox_key || "";
   $("#setTranslate").checked = !!cfg.translate?.enabled;
   $("#setGeminiKey").value = cfg.translate?.gemini_key || "";
+  $("#setAskOn").checked = cfg.ask?.enabled !== false;
+  $("#setAskVault").value = cfg.ask?.vault_dir || "";
+  $("#setAskWeb").checked = !!cfg.ask?.web;
+  $("#setPplxKey").value = cfg.ask?.perplexity_key || "";
   paintWhisper(a.whisper_installed);
   // PC 위스퍼로 받아쓸 때만 쓰는 칸: 성능(미리보기 간격)·위스퍼 세부 설정
   const whisperOn = a.engine === "whisper" || a.engine === "faster-whisper" || !a.soniox_key;
@@ -2151,7 +2158,7 @@ async function loadMonitors(sel) {
 const SETTING_IDS = ["setPerf", "setWhisperModel", "setDeviceType", "setCompute", "setLang",
                      "setSilence", "setBeam", "setThreads", "setLowPrio", "setFace", "setMonitor",
                      "setFaceTh", "setVoice", "setVoiceTh", "setAutoEnroll", "setContext", "setCorrect", "setCorrectTh", "setProvider",
-                     "setKey", "setSumModel", "setElevenKey", "setEngine", "setSonioxKey", "setTranslate", "setGeminiKey", "setVaultOn", "setVaultFolder", "setSumModelSel"];
+                     "setKey", "setSumModel", "setElevenKey", "setEngine", "setSonioxKey", "setTranslate", "setGeminiKey", "setAskOn", "setAskVault", "setAskWeb", "setPplxKey", "setVaultOn", "setVaultFolder", "setSumModelSel"];
 
 function collectSettings() {
   const num = (id) => parseFloat($(id).value);
@@ -2181,6 +2188,10 @@ function collectSettings() {
     },
     vault: { enabled: $("#setVaultOn").checked, folder: $("#setVaultFolder").value.trim() },
     translate: { enabled: $("#setTranslate").checked, gemini_key: $("#setGeminiKey").value },
+    ask: {
+      enabled: $("#setAskOn").checked, vault_dir: $("#setAskVault").value.trim(),
+      web: $("#setAskWeb").checked, perplexity_key: $("#setPplxKey").value,
+    },
     summary: {
       provider: $("#setProvider").value, model: currentSumModel(),
       api_key: $("#setKey").value,
@@ -2597,6 +2608,51 @@ function onKeyword(e) {
   });
   $("#kwHits").prepend(item);
   while ($("#kwHits").children.length > 30) $("#kwHits").lastChild.remove();
+}
+
+/* ───────────────── 말결아: 회의 중 물어본 것의 답 카드 (app/ask.py) ───────────────── */
+const ASK_ORIGIN = { meeting: "이 회의", material: "회의 자료", past: "지난 회의", vault: "볼트", web: "인터넷" };
+const ASK_BADGE = { working: "찾는 중…", unsure: "확인 필요", error: "찾지 못함" };
+
+function onAskCard(c, sessionId) {
+  let el = document.getElementById("ask-" + c.id);
+  if (!el) {
+    el = document.createElement("article");
+    el.id = "ask-" + c.id;
+    $("#askCards").prepend(el);
+    document.querySelector('[data-tool="ask"]').click();       // 답이 나오는 칸을 바로 보여 줍니다
+    toast("말결아: 찾아보는 중입니다");
+  }
+  el.className = "ask-card " + c.status;
+  const badge = ASK_BADGE[c.status];
+  el.innerHTML = `<div class="ask-q"><span class="t">${hms(c.at || 0)}</span><b></b>${badge ? `<span class="ask-badge">${badge}</span>` : ""}</div><p class="ask-a"></p><ol class="ask-src"></ol>`;
+  el.querySelector(".ask-q b").textContent = c.question || c.asked;
+  el.querySelector(".ask-a").textContent = c.status === "working" ? "" : c.answer || "";
+  (c.sources || []).forEach((s) => {
+    const li = document.createElement("li");
+    const link = document.createElement(s.url ? "a" : s.origin === "meeting" || s.origin === "past" ? "button" : "span");
+    link.className = "ask-link";
+    link.textContent = `${ASK_ORIGIN[s.origin] || ""} · ${s.label}`;
+    if (s.url) Object.assign(link, { href: s.url, target: "_blank", rel: "noopener" });
+    else if (link.tagName === "BUTTON") link.addEventListener("click", () => openAskSource(s, sessionId));
+    li.append(link);
+    if (s.quote) { const q = document.createElement("q"); q.textContent = s.quote; li.append(q); }
+    el.querySelector(".ask-src").append(li);
+  });
+  $("#askCount").textContent = $("#askCards").children.length || "";
+}
+
+async function openAskSource(s, sessionId) {
+  let box = $("#transcript");
+  if (s.origin === "past") {
+    showTab("archive");
+    await openSession(s.session_id);
+    box = $("#archTranscript");
+  }
+  const row = box.querySelector(`.seg[data-id="${s.seg_id}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
 }
 
 /* ───────────────── 화면 감시 영역: 드래그로 고르기 ───────────────── */

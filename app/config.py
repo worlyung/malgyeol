@@ -74,6 +74,12 @@ DEFAULTS: dict[str, Any] = {
     "translate": {
         "enabled": True,                  # 외국어 문장을 한국어로 옮겨 함께 보여줌 (app/translate.py). 한국어 문장은 그대로
     },
+    "ask": {
+        # 말결아: 회의 중 "말결아, …"라고 물으면 이 회의·회의 자료·지난 회의·볼트에서 찾아 답합니다 (app/ask.py)
+        "enabled": True,
+        "vault_dir": "",                  # 찾아볼 옵시디언 볼트 폴더 (.md만, 이 PC 안에서만 찾음)
+        "web": False,                     # 인터넷(퍼플렉시티)도 찾기. 켜면 정리한 질문이 밖으로 나갑니다
+    },
     "alerts": {
         "keywords": [],                   # 관심 키워드 (담당 사업명·소속 부서명 등)
         "os_notify": True,                # Windows 알림 (녹음에 섞이지 않도록 소리는 내지 않습니다)
@@ -142,6 +148,9 @@ GEMINI_KEY = "GEMINI_API_KEY"             # 외국어 번역(Gemini)용. data/.e
 
 def gemini_key() -> str:
     return _read_api_key(GEMINI_KEY) or ""
+
+
+PERPLEXITY_KEY = "PERPLEXITY_API_KEY"     # 말결아 인터넷 찾기(퍼플렉시티)용. data/.env 에만 둡니다
 
 
 def _read_api_key(name: str = "SUMMARY_API_KEY") -> str | None:
@@ -231,6 +240,9 @@ def save(patch: dict[str, Any]) -> dict[str, Any]:
         tr_patch = patch.get("translate")
         if isinstance(tr_patch, dict) and "gemini_key" in tr_patch:
             _write_api_key(str(tr_patch.pop("gemini_key")).strip(), GEMINI_KEY)
+        ask_patch = patch.get("ask")
+        if isinstance(ask_patch, dict) and "perplexity_key" in ask_patch:
+            _write_api_key(str(ask_patch.pop("perplexity_key")).strip(), PERPLEXITY_KEY)
         merged = _merge(current, patch)
         merged["summary"]["api_key"] = _read_api_key() or ""
         paths.ensure_dirs()
@@ -257,6 +269,8 @@ def public() -> dict[str, Any]:
     cfg["asr"]["soniox_key"] = ("*" * max(0, len(sx) - 4) + sx[-4:]) if sx else ""
     gk = gemini_key()
     cfg["translate"]["gemini_key"] = ("*" * max(0, len(gk) - 4) + gk[-4:]) if gk else ""
+    pk = _read_api_key(PERPLEXITY_KEY) or ""
+    cfg["ask"]["perplexity_key"] = ("*" * max(0, len(pk) - 4) + pk[-4:]) if pk else ""
     from .asr import whisper_installed
 
     cfg["asr"]["whisper_installed"] = whisper_installed()

@@ -23,7 +23,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, export, glossary_import, memo as memo_mod, paths, session as session_mod, summarize, version
+from . import ask as ask_mod, config, export, glossary_import, memo as memo_mod, paths, session as session_mod, summarize, version
 from .audio import capture, recorder as rec
 from .glossary import Glossary
 from .speakers.face import FaceWatcher, ScreenGrabber
@@ -401,6 +401,9 @@ async def api_set_settings(patch: dict = Body(...)) -> dict:
     gk = (patch.get("translate") or {}).get("gemini_key")
     if gk and set(gk[:-4]) == {"*"}:
         patch["translate"].pop("gemini_key")
+    pk = (patch.get("ask") or {}).get("perplexity_key")
+    if pk and set(pk[:-4]) == {"*"}:
+        patch["ask"].pop("perplexity_key")
     before = config.load()
     config.save(patch)
     _apply_live_settings(before, config.load())
@@ -1345,13 +1348,15 @@ async def api_get_material() -> dict:
 @app.post("/api/material")
 async def api_add_material(files: list[UploadFile] = File(...)) -> dict:
     """회의 자료에서 이름·용어를 뽑아 용어집('회의자료')에 넣습니다. 받아쓰는 동안 비슷한 말 교정에 쓰입니다."""
-    texts = []
+    texts, named = [], []
     for f in files:
         try:
             texts.append(memo_mod.read_material(f.filename or "", await f.read()))
+            named.append((f.filename or "회의 자료", texts[-1]))
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(400, f"{f.filename}: {exc}") from exc
     material = "\n\n".join(t for t in texts if t.strip())
+    ask_mod.MATERIALS.extend(p for p in named if p[1].strip())     # 말결아가 원문에서 찾을 수 있게
     if not material.strip():
         raise HTTPException(400, "자료에서 글자를 찾지 못했습니다. (스캔한 PDF는 글자가 없어 읽지 못합니다)")
     cfg = config.load()["summary"]
@@ -1372,6 +1377,7 @@ async def api_add_material(files: list[UploadFile] = File(...)) -> dict:
 async def api_clear_material() -> dict:
     """끝날 때 교정에 쓰는 목록만 비웁니다. (용어집에 들어간 낱말은 용어집 탭에서 지움)"""
     state.material_terms = []
+    ask_mod.MATERIALS.clear()
     return {"terms": []}
 
 
