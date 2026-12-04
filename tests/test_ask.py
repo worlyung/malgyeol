@@ -91,6 +91,37 @@ class AskTests(unittest.TestCase):
         self.assertEqual([e["card"]["status"] for e in events], ["working", "unsure"])
         self.assertEqual(events[-1]["card"]["id"], "s1-1")
 
+    def test_materials_are_kept_with_the_meeting_and_found_later(self):
+        ask.MATERIALS.append(("업무보고.pdf", "홍주 뮤지컬 서류는 12월 23일까지 제출"))
+        past = self.root / "sessions" / "20261201-100000-abcd"
+        ask.save_materials(past)
+        (past / "meta.json").write_text(json.dumps({"title": "주간회의", "created": 1796000000}), "utf-8")
+        ask.MATERIALS.clear()                                  # 앱을 껐다 켠 것처럼
+        hits = ask.search_past(["홍주", "서류"], "now")
+        self.assertEqual(hits[0]["origin"], "material")
+        self.assertIn("업무보고.pdf", hits[0]["label"])
+        self.assertIn("주간회의", hits[0]["label"])
+
+    def test_chat_question_comes_back_as_a_card(self):
+        from fastapi.testclient import TestClient
+        from app.main import app, state
+
+        events, done = [], threading.Event()
+
+        def publish(e):
+            events.append(e)
+            if e["card"]["status"] != "working":
+                done.set()
+        with patch.object(state, "publish", publish), patch.object(state, "session", None), \
+                patch.object(ask, "run", return_value={"answer": "3억", "sources": [], "status": "unsure"}) as run:
+            client = TestClient(app)
+            self.assertEqual(client.post("/api/ask", json={"question": "  "}).status_code, 400)
+            r = client.post("/api/ask", json={"question": "지난 회의 예산 얼마였지?"})
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(done.wait(5))
+        self.assertEqual(run.call_args.args[0], "지난 회의 예산 얼마였지?")
+        self.assertEqual([(e["card"]["status"], e["card"]["chat"]) for e in events], [("working", True), ("unsure", True)])
+
     def test_turned_off_does_nothing(self):
         config.save({"ask": {"enabled": False}})
         sess, events = self._session(), []
